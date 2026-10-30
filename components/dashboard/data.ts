@@ -3,6 +3,7 @@ import { isTaskActive } from "@/lib/task-focus";
 import { normalizeProjectStatus } from "@/lib/utils";
 
 export const isActiveProject = (project: Project) =>
+  !project.archived_at &&
   !["delivered", "closed", "cancelled"].includes(
     normalizeProjectStatus(project.status),
   );

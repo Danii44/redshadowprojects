@@ -2,10 +2,10 @@ import { Pill } from "@/components/ui/pill";
 import type { Project } from "@/lib/types";
 import {
   calculateTimeLeft,
-  normalizeProjectStatus,
   projectStatusColor,
   projectStatusLabel,
 } from "@/lib/utils";
+import { TeamAvatarStack } from "./team-avatar-stack";
 
 interface ProjectGridCardProps {
   project: Project;
@@ -19,15 +19,9 @@ export function ProjectGridCard({
   onOpenDetail,
 }: ProjectGridCardProps) {
   const timeLeft = calculateTimeLeft(project.deadline, project.project_type);
-  const isOpenDueSoon =
-    normalizeProjectStatus(project.status) === "open" &&
-    ["today", "soon"].includes(timeLeft.urgencyLevel);
 
   return (
-    <div
-      className="project-grid-surface group relative flex flex-col justify-between rounded-2xl border p-5 shadow-2xs transition"
-      data-urgent={isOpenDueSoon}
-    >
+    <div className="project-grid-surface group relative flex flex-col justify-between rounded-2xl border p-5 shadow-2xs transition">
       <div>
         <div className="flex items-start justify-end">
           <Pill color={projectStatusColor(project.status)}>
@@ -50,21 +44,14 @@ export function ProjectGridCard({
         {canEditProject && (
           <div className="flex items-center justify-between text-xs font-semibold">
             <span className="text-muted-foreground">Deadline</span>
-            <span className={timeLeft.tone}>{project.due}</span>
+            <span className={`project-deadline-badge project-deadline-badge--${timeLeft.urgencyLevel}`}>
+              {timeLeft.label}
+            </span>
           </div>
         )}
 
         <div className="flex items-center justify-between pt-1">
-          <div className="flex -space-x-1">
-            {project.team?.slice(0, 4).map((initials, idx) => (
-              <span
-                key={`${initials}-${idx}`}
-                className="grid h-6 w-6 place-items-center rounded-full bg-strong text-[8.5px] font-semibold text-on-strong ring-2 ring-card"
-              >
-                {initials}
-              </span>
-            ))}
-          </div>
+          <TeamAvatarStack members={project.team ?? []} />
           <div className="flex items-center gap-1">
             <button
               onClick={() => onOpenDetail(project, "overview")}

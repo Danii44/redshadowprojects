@@ -3,35 +3,64 @@
   color: var(--studio-text);
 }
 
-.project-list-row:hover {
-  background: var(--studio-subtle);
+.studio-project-table .project-list-row[data-status="open"] td {
+  background: color-mix(in srgb, var(--studio-subtle) 45%, var(--studio-surface));
 }
 
-.project-list-row[data-urgent="true"] {
-  background: var(--studio-red-bg);
+.studio-project-table .project-list-row[data-status="in_progress"] td {
+  background: color-mix(in srgb, var(--studio-blue-bg) 48%, var(--studio-surface));
 }
 
-.project-list-row[data-urgent="true"] td:first-child {
-  box-shadow: inset 3px 0 var(--studio-red);
+.studio-project-table .project-list-row[data-status="in_review"] td,
+.studio-project-table .project-list-row[data-status="revisions"] td {
+  background: color-mix(in srgb, var(--studio-purple-bg) 48%, var(--studio-surface));
+}
+
+.studio-project-table .project-list-row[data-status="on_hold"] td {
+  background: color-mix(in srgb, var(--studio-amber-bg) 48%, var(--studio-surface));
+}
+
+.studio-project-table .project-list-row[data-status="delivered"] td,
+.studio-project-table .project-list-row[data-status="closed"] td {
+  background: color-mix(in srgb, var(--studio-green-bg) 42%, var(--studio-surface));
+}
+
+.studio-project-table .project-list-row[data-status="cancelled"] td {
+  background: color-mix(in srgb, var(--studio-subtle) 28%, var(--studio-surface));
+}
+
+.studio-project-table .project-list-row[data-urgency="alert"] td {
+  background: color-mix(in srgb, var(--studio-red-bg) 68%, var(--studio-surface));
+}
+
+.studio-project-table .project-list-row:hover td {
+  box-shadow: inset 0 1px var(--studio-border), inset 0 -1px var(--studio-border);
 }
 
 .project-list-row[data-selected="true"] {
-  background: var(--studio-blue-bg);
+  background: var(--studio-surface);
 }
 
 .project-list-row[data-selected="true"] td:first-child {
   box-shadow: inset 3px 0 var(--studio-blue);
 }
 
+.studio-project-table .project-list-row[data-selected="true"] td {
+  box-shadow: inset 0 0 0 1px var(--studio-blue-border);
+}
+
+.studio-project-table .project-list-row[data-selected="true"] td:first-child {
+  box-shadow: inset 3px 0 var(--studio-blue), inset 0 0 0 1px var(--studio-blue-border);
+}
+
+.studio-project-table .project-list-row[data-urgency="alert"] td:first-child {
+  box-shadow: inset 3px 0 var(--studio-red);
+}
+
 .project-grid-surface {
   background: var(--studio-surface);
   border-color: var(--studio-border);
   color: var(--studio-text);
-}
-
-.project-grid-surface[data-urgent="true"] {
-  background: var(--studio-red-bg);
-  border-color: var(--studio-red);
 }
 
 .project-grid-surface:hover {
@@ -44,6 +73,184 @@
 
 .project-list-body > tr {
   border-color: var(--studio-border);
+}
+
+.project-cell-control {
+  position: relative;
+  display: inline-block;
+}
+
+.project-list-row > .project-cell-open {
+  position: relative;
+  z-index: 20;
+}
+
+.project-cell-trigger {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  color: var(--studio-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.project-cell-trigger svg,
+.project-deadline-badge svg {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.project-cell-trigger:hover svg,
+.project-cell-trigger:focus-visible svg,
+.project-deadline-badge:hover svg,
+.project-deadline-badge:focus-visible svg {
+  opacity: 1;
+}
+
+.project-cell-editor {
+  display: grid;
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 5px);
+  left: 0;
+  gap: 7px;
+  min-width: 180px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--studio-border);
+  border-radius: 10px;
+  background: var(--studio-surface);
+  box-shadow: var(--studio-shadow);
+}
+
+.project-cell-editor__label {
+  color: var(--studio-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.project-cell-editor__input {
+  min-height: 36px;
+  width: 100%;
+  border: 1px solid var(--studio-border);
+  border-radius: 7px;
+  background: var(--studio-surface);
+  padding: 6px 8px;
+  color: var(--studio-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.project-cell-editor__input:focus-visible,
+.project-cell-editor__actions button:focus-visible {
+  outline: 2px solid var(--studio-blue);
+  outline-offset: 2px;
+}
+
+.project-cell-editor__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.project-cell-editor__actions button {
+  min-height: 32px;
+  border-radius: 7px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.project-cell-editor__cancel {
+  border: 1px solid var(--studio-border);
+  color: var(--studio-secondary);
+}
+
+.project-cell-editor__save {
+  background: var(--studio-strong);
+  color: var(--studio-on-strong);
+}
+
+.project-deadline-badge {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 4px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.project-deadline-badge--overdue {
+  border-color: var(--studio-red-border);
+  background: var(--studio-red-bg);
+  color: var(--studio-red);
+}
+
+.project-deadline-badge--today,
+.project-deadline-badge--soon {
+  border-color: var(--studio-amber-border);
+  background: var(--studio-amber-bg);
+  color: var(--studio-amber);
+}
+
+.project-deadline-badge--soon {
+  border-color: var(--studio-red-border);
+  background: var(--studio-red-bg);
+  color: var(--studio-red);
+}
+
+.project-deadline-badge--normal,
+.project-deadline-badge--none {
+  color: var(--studio-secondary);
+}
+
+.project-row-actions {
+  display: inline-flex;
+  justify-content: flex-end;
+  gap: 3px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.project-row-actions button {
+  display: inline-flex;
+  min-height: 34px;
+  min-width: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  color: var(--studio-secondary);
+}
+
+.project-row-actions button:hover {
+  background: var(--studio-hover);
+  color: var(--studio-text);
+}
+
+.project-list-row:hover .project-row-actions,
+.project-list-row:focus-within .project-row-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .project-row-actions {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 700px) {
+  .project-cell-trigger svg,
+  .project-deadline-badge svg {
+    opacity: 1;
+  }
 }
 
 .status-strip button[aria-pressed="true"] {

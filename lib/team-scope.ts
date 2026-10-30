@@ -1,20 +1,29 @@
 import type { Project, Role, Task, Team, TeamMember, User } from "@/lib/types";
 
-/** Resolve departments from current staff assignments; retain legacy departments only for unassigned projects. */
+/** Prefer project staff departments, then the stored department, then task assignees. */
 export function projectDepartmentIds(project: Project, teams: Team[], memberships: TeamMember[], tasks: Task[] = []) {
-  const userIds = new Set([
+  const assignedUserIds = new Set([
     project.leader_id,
     ...(project.project_members ?? []).map(member => member.user_id),
     ...(project.members ?? []).map(member => member.user_id),
-    ...tasks.filter(task => task.project_id === project.id).map(task => task.assignee_id),
   ].filter((id): id is string => Boolean(id)));
-  const ids = new Set(memberships.filter(member => userIds.has(member.user_id)).map(member => member.team_id));
-  for (const team of teams) if (team.leader_id && userIds.has(team.leader_id)) ids.add(team.id);
-  if (!ids.size && project.team_id) ids.add(project.team_id);
-  return ids;
+  const assignedTeamIds = new Set(memberships.filter(member => assignedUserIds.has(member.user_id)).map(member => member.team_id));
+  for (const team of teams) if (team.leader_id && assignedUserIds.has(team.leader_id)) assignedTeamIds.add(team.id);
+  if (assignedTeamIds.size) return assignedTeamIds;
+  if (project.team_id) return new Set([project.team_id]);
+
+  const taskAssigneeIds = new Set(
+    tasks
+      .filter(task => task.project_id === project.id)
+      .map(task => task.assignee_id)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const taskTeamIds = new Set(memberships.filter(member => taskAssigneeIds.has(member.user_id)).map(member => member.team_id));
+  for (const team of teams) if (team.leader_id && taskAssigneeIds.has(team.leader_id)) taskTeamIds.add(team.id);
+  return taskTeamIds;
 }
 
-/** Assigned tasks follow their assignee; unassigned tasks inherit their project's departments. */
+/** Explicitly assigned projects include all their tasks; inferred projects follow each task's assignee. */
 export function scopeWorkspaceToTeam(
   team: Team | undefined,
   memberships: TeamMember[],
@@ -27,9 +36,23 @@ export function scopeWorkspaceToTeam(
   if (team.leader_id) memberIds.add(team.leader_id);
   const teamProjects = projects.filter(project => projectDepartmentIds(project, [team], memberships, tasks).has(team.id));
   const projectIds = new Set(teamProjects.map(project => project.id));
-  const teamTasks = tasks.filter(task => task.assignee_id
-    ? memberIds.has(task.assignee_id)
-    : Boolean(task.project_id && projectIds.has(task.project_id)));
+  const explicitlyAssignedProjectIds = new Set(
+    teamProjects
+      .filter(project => {
+        const assignedUserIds = [
+          project.leader_id,
+          ...(project.project_members ?? []).map(member => member.user_id),
+          ...(project.members ?? []).map(member => member.user_id),
+        ];
+        return project.team_id === team.id || assignedUserIds.some(id => id && memberIds.has(id));
+      })
+      .map(project => project.id),
+  );
+  const teamTasks = tasks.filter(task => {
+    if (!task.project_id || !projectIds.has(task.project_id)) return false;
+    return explicitlyAssignedProjectIds.has(task.project_id)
+      || Boolean(task.assignee_id && memberIds.has(task.assignee_id));
+  });
   const relatedIds = new Set(memberIds);
   for (const project of teamProjects) {
     if (project.leader_id) relatedIds.add(project.leader_id);

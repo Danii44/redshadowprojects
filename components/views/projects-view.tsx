@@ -290,6 +290,29 @@ export function ProjectsView({
     else window.location.reload();
   };
 
+  const updateProjectQuickly = async (
+    projectId: string,
+    update: { status?: string; leader_id?: string | null; deadline?: string | null },
+  ): Promise<boolean> => {
+    if (!supabase || !canEdit(role)) {
+      notify("You don't have permission to edit this project.");
+      return false;
+    }
+
+    const { error } = await supabase
+      .from("projects")
+      .update({ ...update, updated_at: new Date().toISOString() })
+      .eq("id", projectId);
+
+    if (error) {
+      notify(`Could not update project: ${error.message}`);
+      return false;
+    }
+    notify("Project updated");
+    refresh();
+    return true;
+  };
+
   const handleOpenCreateModal = () => {
     setIsCustomCategory(false);
     setCustomCategoryInput("");
@@ -386,7 +409,7 @@ export function ProjectsView({
       { name: "Final", position: 5, state: "pending" },
     ];
 
-    await supabase.from("project_phases").insert(
+    const { error: phaseError } = await supabase.from("project_phases").insert(
       defaultPhases.map((phase) => ({
         project_id: newProject.id,
         ...phase,
@@ -398,14 +421,16 @@ export function ProjectsView({
       new Set([...projectForm.selectedMembers, leaderId]),
     ).filter(Boolean);
 
+    let memberError: string | null = null;
     if (memberIds.length) {
-      await supabase.from("project_members").insert(
+      const { error } = await supabase.from("project_members").insert(
         memberIds.map((userId) => ({
           project_id: newProject.id,
           user_id: userId,
           project_role: userId === leaderId ? "Leader" : "Member",
         })),
       );
+      memberError = error?.message ?? null;
     }
 
     setCreating(false);
@@ -427,7 +452,13 @@ export function ProjectsView({
       selectedMembers: [],
     });
 
-    notify("Project created successfully");
+    const partialFailures = [
+      phaseError && `default phases: ${phaseError.message}`,
+      memberError && `team assignments: ${memberError}`,
+    ].filter(Boolean);
+    notify(partialFailures.length
+      ? `Project created, but ${partialFailures.join(" and ")} could not be saved.`
+      : "Project created successfully");
     refresh();
   };
 
@@ -660,6 +691,20 @@ export function ProjectsView({
               New Project
             </button>
           )}
+          {(searchQuery || statusFilter !== "active" || sortBy !== "status_workflow") && (
+            <button
+              type="button"
+              className="studio-button"
+              onClick={() => {
+                setSearchQuery("");
+                setStatusFilter("active");
+                setSortBy("status_workflow");
+                setSelectedIds(new Set());
+              }}
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       </div>
 
@@ -669,16 +714,9 @@ export function ProjectsView({
         onChange={setStatusFilter}
       />
 
-      <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-live="polite">
-        <span>{sortedProjects.length} matching {sortedProjects.length === 1 ? "project" : "projects"}</span>
-        {(searchQuery || statusFilter !== "active" || sortBy !== "status_workflow") && (
-          <button type="button" className="studio-button" onClick={() => { setSearchQuery(""); setStatusFilter("active"); setSortBy("status_workflow"); setSelectedIds(new Set()); }}>Clear filters</button>
-        )}
-      </div>
-
       {/* LIST VIEW */}
       {viewMode === "list" && (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-2xs">
+        <div className="studio-project-table overflow-hidden rounded-2xl border border-border bg-card shadow-2xs">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-border bg-subtle text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -725,10 +763,12 @@ export function ProjectsView({
                     <ProjectTableRow
                       key={p.id}
                       project={p}
+                      people={people}
                       selected={selectedIds.has(p.id)}
                       canEditProject={canEdit(role)}
                       onOpenDetail={handleOpenDetail}
                       onToggleSelect={toggleSelectOne}
+                      onQuickUpdate={updateProjectQuickly}
                     />
                   ))
                 )}

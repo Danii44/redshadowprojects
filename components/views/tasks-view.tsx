@@ -1,4 +1,5 @@
 import { StatusBadge } from "@/components/ui/status-badge";
+import { PriorityBadge } from "@/components/ui/priority-badge";
 import { PersonIdentity } from "@/components/ui/person-identity";
 import { Modal } from "@/components/ui/modal";
 import React, { useEffect, useState } from "react";
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { matchesTaskFocus, TASK_FOCUS_LABELS, type TaskFocus } from "@/lib/task-focus";
 import { scopeWorkspaceToTeam } from "@/lib/team-scope";
+import { isActiveProject } from "@/components/dashboard/data";
 import { TaskDeadlineEditor } from "@/components/tasks/task-deadline-editor";
 import { TaskCard } from "@/components/task-card";
 import type { Project, Role, Task, User, Team, TeamMember } from "@/lib/types";
@@ -73,6 +75,7 @@ export function TasksView({
   onOpenTask,
 }: TasksViewProps) {
   const teamScope = scopeWorkspaceToTeam(teams.find(team => team.id === selectedTeamId), teamMembers, allTasks, projects, people);
+  const activeProjects = projects.filter(isActiveProject);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60000); return () => window.clearInterval(timer); }, []);
   const [focus, setFocus] = useState<TaskFocus>(initialFocus);
@@ -99,6 +102,10 @@ export function TasksView({
   const [page, setPage] = useState(1);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [taskProjectSearch, setTaskProjectSearch] = useState("");
+  const [taskAssigneeSearch, setTaskAssigneeSearch] = useState("");
+  const [editProjectSearch, setEditProjectSearch] = useState("");
+  const [editAssigneeSearch, setEditAssigneeSearch] = useState("");
   const [taskForm, setTaskForm] = useState({
     title: "",
     projectId: "",
@@ -116,6 +123,31 @@ export function TasksView({
     deadline: "",
   });
   const [savingTaskEdit, setSavingTaskEdit] = useState(false);
+
+  const taskProjectOptions = activeProjects.filter((project) =>
+    `${project.name} ${project.code ?? ""} ${project.client ?? ""}`
+      .toLowerCase()
+      .includes(taskProjectSearch.trim().toLowerCase()),
+  );
+  const selectedEditProject = projects.find(
+    (project) => project.id === editTaskForm.projectId,
+  );
+  const editProjectOptions = [
+    ...activeProjects,
+    ...(selectedEditProject && !activeProjects.some((project) => project.id === selectedEditProject.id)
+      ? [selectedEditProject]
+      : []),
+  ].filter((project) =>
+    `${project.name} ${project.code ?? ""} ${project.client ?? ""}`
+      .toLowerCase()
+      .includes(editProjectSearch.trim().toLowerCase()),
+  );
+  const taskAssigneeOptions = people.filter((person) =>
+    `${person.name} ${person.role}`.toLowerCase().includes(taskAssigneeSearch.trim().toLowerCase()),
+  ).sort((a, b) => a.name.localeCompare(b.name));
+  const editAssigneeOptions = people.filter((person) =>
+    `${person.name} ${person.role}`.toLowerCase().includes(editAssigneeSearch.trim().toLowerCase()),
+  ).sort((a, b) => a.name.localeCompare(b.name));
 
   const userCanEdit = canEdit(role);
   const isManagerRole = role !== "Team Member";
@@ -235,23 +267,34 @@ export function TasksView({
       if (error) return notify(`Error creating task: ${error.message}`);
 
       if (taskForm.assigneeId && taskForm.projectId) {
-        await supabase
+        const { error: membershipError } = await supabase
           .from("project_members")
           .upsert(
             { project_id: taskForm.projectId, user_id: taskForm.assigneeId },
             { onConflict: "project_id,user_id" },
           );
+        if (membershipError) {
+          notify(`Task created, but project membership could not be updated: ${membershipError.message}`);
+          setCreating(false);
+          setTaskForm({ title: "", projectId: "", assigneeId: "", deadline: "" });
+          refresh();
+          return;
+        }
       }
     }
 
     notify("Task created successfully");
     setCreating(false);
     setTaskForm({ title: "", projectId: "", assigneeId: "", deadline: "" });
+    setTaskProjectSearch("");
+    setTaskAssigneeSearch("");
     refresh();
   };
 
   const startEditingTask = (task: Task) => {
     setEditingTask(task);
+    setEditProjectSearch("");
+    setEditAssigneeSearch("");
     setEditTaskForm({
       title: task.title,
       description: task.description ?? "",
@@ -297,7 +340,10 @@ export function TasksView({
         );
       if (membershipError) {
         setSavingTaskEdit(false);
-        return notify(`Task updated, but project membership could not be updated: ${membershipError.message}`);
+        setEditingTask(null);
+        notify(`Task updated, but project membership could not be updated: ${membershipError.message}`);
+        refresh();
+        return;
       }
     }
 
@@ -320,12 +366,17 @@ export function TasksView({
     if (error) return notify(error.message);
 
     if (assigneeId && task.project_id) {
-      await supabase
+      const { error: membershipError } = await supabase
         .from("project_members")
         .upsert(
           { project_id: task.project_id, user_id: assigneeId },
           { onConflict: "project_id,user_id" },
         );
+      if (membershipError) {
+        notify(`Assignee updated, but project membership could not be updated: ${membershipError.message}`);
+        refresh();
+        return;
+      }
     }
 
     notify("Assignee updated");
@@ -363,7 +414,7 @@ export function TasksView({
       return;
     }
 
-    await supabase.from("task_comments").insert({
+    const { error: commentError } = await supabase.from("task_comments").insert({
       task_id: task.id,
       author_id: profileId,
       body: JSON.stringify({
@@ -374,6 +425,12 @@ export function TasksView({
         blocker: null,
       }),
     });
+
+    if (commentError) {
+      notify(`Task sent to review, but its history could not be saved: ${commentError.message}`);
+      refresh();
+      return;
+    }
 
     notify("Task sent to review");
     refresh();
@@ -396,27 +453,6 @@ export function TasksView({
       .toLowerCase()
       .replaceAll(" ", "_");
 
-    await supabase.from("daily_updates").insert({
-      user_id: profileId,
-      project_id: loggingProgressTask.project_id || null,
-      summary: progressForm.notes.trim(),
-      blockers: progressForm.blocker.trim() || null,
-      next_steps: `Completion: ${progressForm.completionPct}%, Hours: ${progressForm.hoursSpent}h`,
-      update_date: new Date().toISOString().slice(0, 10),
-    });
-
-    await supabase.from("task_comments").insert({
-      task_id: loggingProgressTask.id,
-      author_id: profileId,
-      body: JSON.stringify({
-        type: "daily_progress",
-        notes: progressForm.notes.trim(),
-        completionPct: progressForm.completionPct,
-        hoursSpent: parseFloat(progressForm.hoursSpent) || 0,
-        blocker: progressForm.blocker.trim() || null,
-      }),
-    });
-
     const { error } = await updateTaskWithFallback(
       supabase,
       loggingProgressTask.id,
@@ -437,6 +473,26 @@ export function TasksView({
       return;
     }
 
+    const { error: dailyUpdateError } = await supabase.from("daily_updates").insert({
+      user_id: profileId,
+      project_id: loggingProgressTask.project_id || null,
+      summary: progressForm.notes.trim(),
+      blockers: progressForm.blocker.trim() || null,
+      next_steps: `Completion: ${progressForm.completionPct}%, Hours: ${progressForm.hoursSpent}h`,
+      update_date: new Date().toISOString().slice(0, 10),
+    });
+    const { error: commentError } = await supabase.from("task_comments").insert({
+      task_id: loggingProgressTask.id,
+      author_id: profileId,
+      body: JSON.stringify({
+        type: "daily_progress",
+        notes: progressForm.notes.trim(),
+        completionPct: progressForm.completionPct,
+        hoursSpent: parseFloat(progressForm.hoursSpent) || 0,
+        blocker: progressForm.blocker.trim() || null,
+      }),
+    });
+
     setLoggingProgressTask(null);
     setProgressForm({
       notes: "",
@@ -445,6 +501,16 @@ export function TasksView({
       blocker: "",
       taskState: "In Progress",
     });
+    if (dailyUpdateError || commentError) {
+      const failures = [
+        dailyUpdateError && `daily update: ${dailyUpdateError.message}`,
+        commentError && `task history: ${commentError.message}`,
+      ].filter(Boolean);
+      notify(`Task progress was updated, but ${failures.join(" and ")} could not be saved.`);
+      refresh();
+      return;
+    }
+
     notify("Daily progress log recorded successfully!");
     refresh();
   };
@@ -525,7 +591,11 @@ export function TasksView({
           {/* Create Task Button */}
           {userCanEdit && (
             <button
-              onClick={() => setCreating(true)}
+              onClick={() => {
+                setTaskProjectSearch("");
+                setTaskAssigneeSearch("");
+                setCreating(true);
+              }}
               className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-on-strong shadow-xs hover:bg-red-strong transition cursor-pointer"
             >
               <Plus size={16} />
@@ -566,6 +636,33 @@ export function TasksView({
             More filters{(focus !== "active" || selectedPersonId !== "all" || urgency !== "all" || sort !== "deadline") ? " (active)" : ""}
           </button>
         </div>
+        {onTeamChange && isManagerRole && title !== "My Tasks" && selectedTeamId !== "all" && (
+          <div className="task-team-members" role="group" aria-label="Filter tasks by team member">
+            <span className="task-team-members__label">Team members</span>
+            <div className="task-team-members__options">
+              <button
+                type="button"
+                aria-pressed={selectedPersonId === "all"}
+                onClick={() => { setSelectedPersonId("all"); setPage(1); }}
+              >
+                All members
+              </button>
+              {teamScope.teamPeople.map((person) => (
+                <button
+                  key={person.id}
+                  type="button"
+                  aria-pressed={selectedPersonId === person.id}
+                  onClick={() => {
+                    setSelectedPersonId(selectedPersonId === person.id ? "all" : person.id);
+                    setPage(1);
+                  }}
+                >
+                  {person.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="task-status-tabs" role="group" aria-label="Filter tasks by status">
           {([
             ["any", "All", scopedTasks.length],
@@ -588,23 +685,6 @@ export function TasksView({
           <select aria-label="Filter work queue" value={focus} onChange={event => { setFocus(event.target.value as TaskFocus); setTaskStatusFilter("all"); setPage(1); }}>
             {Object.entries(TASK_FOCUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
-          {/* Team member view: no people filter */}
-          {isManagerRole && title !== "My Tasks" && (
-            <select
-              aria-label="Filter tasks by person"
-              value={selectedPersonId}
-              onChange={(e) => { setSelectedPersonId(e.target.value); setPage(1); }}
-              className="h-10 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border cursor-pointer"
-            >
-              <option value="all">All People</option>
-              {teamScope.people.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.name}
-                </option>
-              ))}
-            </select>
-          )}
-
           <select aria-label="Filter task deadlines" value={urgency} onChange={e => { setUrgency(e.target.value); setPage(1); }}>
             <option value="all">All deadlines</option><option value="overdue">Overdue</option><option value="soon">Due in 7 days</option>
           </select>
@@ -635,7 +715,10 @@ export function TasksView({
                 <button type="button" className="task-list-row" onClick={() => onOpenTask(task)} aria-label={`Open ${task.title}`}>
                   <div className="task-list-title"><strong>{task.title}</strong><span>{task.project || "General work"}</span></div>
                   <div className="task-list-owner"><PersonIdentity name={task.owner} /></div>
-                  <StatusBadge status={task.state} task />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge status={task.state} task />
+                    <PriorityBadge priority={task.priority} />
+                  </div>
                   <span className={`task-list-deadline ${task.due_at && new Date(task.due_at).getTime() < now && !isCompletedTask(task) ? "text-red" : "text-muted-foreground"}`}>
                     <Clock size={14}/>{task.due_at ? new Date(task.due_at).toLocaleDateString([], { month: "short", day: "numeric" }) : "No deadline"}
                   </span>
@@ -809,7 +892,7 @@ export function TasksView({
       {/* Create Task Modal */}
       {creating && (
         <Modal title="Create new task" onClose={() => setCreating(false)}>
-          <div className="w-full max-w-md rounded-3xl border border-border bg-card p-6 shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-2xl">
             <h2 className="text-lg font-semibold text-foreground">
               Create New Task
             </h2>
@@ -838,7 +921,16 @@ export function TasksView({
                 <label className="block text-xs font-semibold text-foreground mb-1">
                   Project (optional)
                 </label>
+                <input
+                  type="search"
+                  aria-label="Search active projects"
+                  placeholder="Search active projects..."
+                  value={taskProjectSearch}
+                  onChange={(e) => setTaskProjectSearch(e.target.value)}
+                  className="mb-2 w-full rounded-xl border border-border bg-card p-2.5 text-xs font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
+                />
                 <select
+                  aria-label="Project"
                   value={taskForm.projectId}
                   onChange={(e) =>
                     setTaskForm({ ...taskForm, projectId: e.target.value })
@@ -846,19 +938,33 @@ export function TasksView({
                   className="w-full rounded-xl border border-border bg-card p-2.5 text-xs font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
                 >
                   <option value="">No project (General work)</option>
-                  {projects.map((p) => (
+                  {taskProjectOptions.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
                     </option>
                   ))}
                 </select>
+                {!taskProjectOptions.length && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    No active projects match this search.
+                  </p>
+                )}
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-foreground mb-1">
                   Assignee
                 </label>
+                <input
+                  type="search"
+                  aria-label="Search assignees"
+                  placeholder="Search people..."
+                  value={taskAssigneeSearch}
+                  onChange={(e) => setTaskAssigneeSearch(e.target.value)}
+                  className="mb-2 w-full rounded-xl border border-border bg-card p-2.5 text-xs font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
+                />
                 <select
+                  aria-label="Assignee"
                   value={taskForm.assigneeId}
                   onChange={(e) =>
                     setTaskForm({ ...taskForm, assigneeId: e.target.value })
@@ -866,12 +972,17 @@ export function TasksView({
                   className="w-full rounded-xl border border-border bg-card p-2.5 text-xs font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
                 >
                   <option value="">Unassigned</option>
-                  {people.map((person) => (
+                  {taskAssigneeOptions.map((person) => (
                     <option key={person.id} value={person.id}>
                       {person.name} ({person.role})
                     </option>
                   ))}
                 </select>
+                {!taskAssigneeOptions.length && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    No people match this search.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -910,7 +1021,7 @@ export function TasksView({
 
       {editingTask && (
         <Modal title="Edit task" onClose={() => { if (!savingTaskEdit) setEditingTask(null); }}>
-          <div className="w-full max-w-lg rounded-3xl border border-border bg-card p-6 shadow-2xl">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-border bg-card p-6 shadow-2xl">
             <div className="mb-4 border-b border-border pb-3">
               <h2 className="text-lg font-semibold text-foreground">Edit Task</h2>
               <p className="mt-1 text-xs text-muted-foreground">Update the task details, assignment, or project.</p>
@@ -938,25 +1049,58 @@ export function TasksView({
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-xs font-semibold text-foreground">
                   Project
+                  <input
+                    type="search"
+                    aria-label="Search projects"
+                    placeholder="Search active projects..."
+                    value={editProjectSearch}
+                    onChange={(event) => setEditProjectSearch(event.target.value)}
+                    className="mt-1.5 h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
+                  />
                   <select
+                    aria-label="Project"
                     value={editTaskForm.projectId}
                     onChange={(event) => setEditTaskForm({ ...editTaskForm, projectId: event.target.value })}
                     className="mt-1.5 h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground"
                   >
                     <option value="">No project (General work)</option>
-                    {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                    {editProjectOptions.map((project) => (
+                      <option key={project.id} value={project.id}>
+                        {project.name}
+                        {!isActiveProject(project) ? " (Inactive)" : ""}
+                      </option>
+                    ))}
                   </select>
+                  {!editProjectOptions.length && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      No projects match this search.
+                    </p>
+                  )}
                 </label>
                 <label className="block text-xs font-semibold text-foreground">
                   Assignee
+                  <input
+                    type="search"
+                    aria-label="Search assignees"
+                    placeholder="Search people..."
+                    value={editAssigneeSearch}
+                    onChange={(event) => setEditAssigneeSearch(event.target.value)}
+                    className="mt-1.5 h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
+                  />
                   <select
+                    aria-label="Assignee"
                     value={editTaskForm.assigneeId}
                     onChange={(event) => setEditTaskForm({ ...editTaskForm, assigneeId: event.target.value })}
                     className="mt-1.5 h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground"
                   >
                     <option value="">Unassigned</option>
-                    {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+                    {editAssigneeOptions.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
                   </select>
+                  {!editAssigneeOptions.length && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      No people match this search.
+                    </p>
+                  )}
                 </label>
                 <label className="block text-xs font-semibold text-foreground">
                   Priority

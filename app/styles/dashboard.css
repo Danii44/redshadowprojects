@@ -508,6 +508,7 @@ button.studio-list-row:hover {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  border: 1px solid transparent;
   font-size: 11px;
   font-weight: 550;
   border-radius: 6px;
@@ -526,39 +527,58 @@ button.studio-list-row:hover {
   background: currentColor;
 }
 
-.studio-status--open, .studio-status--in_progress {
+.studio-status--open {
+  border-color: var(--studio-border);
+  color: var(--studio-secondary);
+  background: var(--studio-subtle);
+}
+
+.studio-status--in_progress {
+  border-color: var(--studio-blue-border);
   color: var(--studio-blue);
   background: var(--studio-blue-bg);
 }
 
-.studio-status--in_progress {
-  color: var(--studio-cyan);
-  background: var(--studio-cyan-bg);
-}
-
 .studio-status--in_review {
-  color: var(--studio-amber);
-  background: var(--studio-amber-bg);
+  border-color: var(--studio-purple-border);
+  color: var(--studio-purple);
+  background: var(--studio-purple-bg);
 }
 
 .studio-status--revisions {
+  border-color: var(--studio-purple-border);
   color: var(--studio-purple);
   background: var(--studio-purple-bg);
 }
 
 .studio-status--delivered, .studio-status--closed {
+  border-color: var(--studio-green-border);
   color: var(--studio-green);
   background: var(--studio-green-bg);
 }
 
 .studio-status--on_hold {
-  color: var(--studio-orange);
-  background: var(--studio-orange-bg);
+  border-color: var(--studio-amber-border);
+  color: var(--studio-amber);
+  background: var(--studio-amber-bg);
 }
 
 .studio-status--overdue {
+  border-color: var(--studio-red-border);
   color: var(--studio-red);
   background: var(--studio-red-bg);
+}
+
+.studio-status--blocked {
+  border-color: var(--studio-red-border);
+  color: var(--studio-red);
+  background: var(--studio-red-bg);
+}
+
+.studio-status--cancelled {
+  border-color: var(--studio-border);
+  color: var(--studio-muted);
+  background: var(--studio-subtle);
 }
 
 .studio-donut {
@@ -1315,4 +1335,3 @@ button.studio-list-row:hover {
     background: var(--studio-hover);
   }
 }
-

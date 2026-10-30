@@ -50,11 +50,12 @@ export function projectStatusLabel(status?: string | null): string {
 /** Get a color key (for Pill) for a project status */
 export function projectStatusColor(status?: string | null): string {
   const normalized = normalizeProjectStatus(status);
-  if (normalized === "revisions") return "purple";
-  if (normalized === "on_hold") return "orange";
+  if (["in_review", "revisions"].includes(normalized)) return "purple";
+  if (normalized === "on_hold") return "amber";
   if (["delivered", "closed"].includes(normalized)) return "green";
-  if (normalized === "cancelled") return "red";
-  return "blue";
+  if (normalized === "cancelled") return "slate";
+  if (normalized === "in_progress") return "blue";
+  return "slate";
 }
 
 /** Get Tailwind highlight classes for a project status */
@@ -62,19 +63,21 @@ export function projectStatusHighlight(status?: string | null): string {
   const normalized = normalizeProjectStatus(status);
   switch (normalized) {
     case "open":
-      return "border-blue-border bg-blue-soft text-blue";
+      return "border-border bg-muted text-secondary-foreground";
     case "in_progress":
       return "border-blue-border bg-blue-soft text-blue";
     case "in_review":
-      return "border-amber-border bg-amber-soft text-amber";
+      return "border-purple-border bg-purple-soft text-purple";
     case "revisions":
       return "border-purple-border bg-purple-soft text-purple";
     case "on_hold":
-      return "border-orange-border bg-orange-soft text-orange";
+      return "border-amber-border bg-amber-soft text-amber";
     case "delivered":
       return "border-green-border bg-green-soft text-green";
     case "closed":
       return "border-border bg-muted text-foreground";
+    case "cancelled":
+      return "border-border bg-subtle text-muted-foreground";
     default:
       return "border-red-border bg-red-soft text-red";
   }
@@ -114,14 +117,24 @@ export function calculateTimeLeft(
     };
   }
 
-  const diffDays = Math.ceil(
-    (new Date(deadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24),
-  );
+  const deadlineTime = new Date(deadline).getTime();
+  const diffMs = deadlineTime - Date.now();
+  const diffHours = diffMs / (1000 * 60 * 60);
+  const dueDate = new Date(deadline);
+  const today = new Date(Date.now());
+  const diffDays = Math.round((
+    Date.UTC(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate()) -
+    Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+  ) / 86400000);
+  const overdueDays = Math.abs(diffDays);
+  const isDueToday =
+    dueDate.getFullYear() === today.getFullYear() &&
+    dueDate.getMonth() === today.getMonth() &&
+    dueDate.getDate() === today.getDate();
 
-  if (diffDays < 0) {
-    const days = Math.abs(diffDays);
+  if (diffMs < 0) {
     return {
-      label: `${days}d overdue`,
+      label: Math.abs(diffHours) < 24 ? "Overdue" : `${overdueDays}d overdue`,
       tone: "text-amber font-bold",
       bgClass: "bg-amber-soft hover:bg-amber-soft",
       borderClass: "border-l-4 border-l-amber",
@@ -130,7 +143,7 @@ export function calculateTimeLeft(
     };
   }
 
-  if (diffDays === 0) {
+  if (isDueToday) {
     return {
       label: "Due today",
       tone: "text-red font-bold",
@@ -141,7 +154,7 @@ export function calculateTimeLeft(
     };
   }
 
-  if (diffDays <= 3) {
+  if (diffDays <= 2) {
     return {
       label: `${diffDays}d left`,
       tone: "text-orange font-bold",

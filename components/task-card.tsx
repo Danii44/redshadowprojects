@@ -1,4 +1,5 @@
 import { StatusBadge } from "@/components/ui/status-badge";
+import { PriorityBadge } from "@/components/ui/priority-badge";
 import { PersonIdentity } from "@/components/ui/person-identity";
 import React from "react";
 import {
@@ -156,20 +157,11 @@ export function TaskCard({
       }
     : getDeadlineInfo(t.due_at);
 
-  const priorityStyles =
-    t.priority === "critical"
-      ? "bg-red-soft text-red border border-red-border"
-      : t.priority === "high"
-        ? "bg-amber-soft text-amber border border-amber-border"
-        : "bg-muted text-muted-foreground";
-
   return (
     <div
       draggable={false}
       onDragStart={onDragStart}
-      className={`w-full rounded-2xl border border-border bg-card overflow-hidden shadow-xs transition hover:shadow-md ${
-        ""
-      }`}
+      className="w-full rounded-2xl border border-border bg-card overflow-hidden shadow-xs transition hover:shadow-md"
     >
       {deadlineEditor && <div className="border-b border-border px-3.5 py-2">{deadlineEditor}</div>}
       {/* â”€â”€ Deadline Banner â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
@@ -212,11 +204,7 @@ export function TaskCard({
           <p className="text-base font-semibold leading-snug text-foreground break-words">
             {onOpen ? <button type="button" onClick={onOpen} className="text-left hover:text-red" aria-label={`Open ${t.title} in ${t.project || "General work"}`}>{t.title}</button> : t.title}
           </p>
-          <span
-            className={`shrink-0 rounded-lg px-2 py-0.5 text-xs font-semibold uppercase tracking-tight ${priorityStyles}`}
-          >
-            {t.priority || "normal"}
-          </span>
+          <PriorityBadge priority={t.priority} />
         </div>
 
         {/* Project name */}

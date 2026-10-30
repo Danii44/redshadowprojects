@@ -139,6 +139,7 @@ assert.doesNotMatch(
 assert.equal(mapProjects(rows, people, "member", "Admin").length, 3);
 assert.equal(mapProjects(rows, people, "member", "Project Leader").length, 2);
 const {
+  isActiveProject,
   projectCounts,
   filterProjects,
   daysLeft,
@@ -146,6 +147,41 @@ const {
   attentionProjects,
   projectProgress,
 } = load(resolve(root, "components/dashboard/data.ts"));
+assert.equal(isActiveProject({ ...projects[0], status: "open" }), true);
+assert.equal(isActiveProject({ ...projects[0], status: "open", archived_at: "2026-10-01" }), false);
+assert.equal(isActiveProject({ ...projects[0], status: "closed" }), false);
+const { StatusBadge } = load(resolve(root, "components/ui/status-badge.tsx"));
+const { calculateTimeLeft, projectStatusColor } = load(resolve(root, "lib/utils.ts"));
+const renderTaskStatus = (status) =>
+  renderToStaticMarkup(React.createElement(StatusBadge, { status, task: true }));
+assert.match(renderTaskStatus("In Revision"), /studio-status--revisions/);
+assert.match(renderTaskStatus("Cancelled"), /studio-status--cancelled/);
+assert.equal(projectStatusColor("open"), "slate");
+assert.equal(projectStatusColor("in_progress"), "blue");
+assert.equal(projectStatusColor("in_review"), "purple");
+assert.equal(projectStatusColor("on_hold"), "amber");
+assert.equal(projectStatusColor("delivered"), "green");
+assert.equal(projectStatusColor("cancelled"), "slate");
+const originalDateNow = Date.now;
+const urgencyNow = new Date(2026, 9, 5, 12).getTime();
+Date.now = () => urgencyNow;
+try {
+  assert.equal(calculateTimeLeft(new Date(urgencyNow - 60 * 60 * 1000).toISOString()).urgencyLevel, "overdue");
+  assert.equal(calculateTimeLeft(new Date(urgencyNow + 47 * 60 * 60 * 1000).toISOString()).urgencyLevel, "soon");
+  assert.equal(calculateTimeLeft(new Date(2026, 9, 6, 17).toISOString()).urgencyLevel, "soon");
+  assert.equal(calculateTimeLeft(new Date(2026, 9, 7, 17).toISOString()).label, "2d left");
+  assert.equal(calculateTimeLeft(new Date(2026, 9, 8, 17).toISOString()).urgencyLevel, "normal");
+} finally {
+  Date.now = originalDateNow;
+}
+const projectRowStyles = readFileSync(resolve(root, "components/views/project-appearance.css"), "utf8");
+const projectRowComponent = readFileSync(resolve(root, "components/views/project-table-row.tsx"), "utf8");
+assert.match(projectRowStyles, /\.project-cell-editor\s*\{[^}]*position:\s*absolute/s);
+assert.match(projectRowStyles, /\.project-list-row\s*>\s*\.project-cell-open\s*\{[^}]*z-index:\s*20/s);
+assert.match(projectRowStyles, /\.project-list-row\[data-urgency="alert"\] td/);
+assert.match(projectRowComponent, /document\.addEventListener\("pointerdown", handlePointerDown\)/);
+assert.match(projectRowComponent, /target\.closest\(\`\[data-project-editor="\$\{editingField\}"\]\`\)/);
+assert.match(projectRowComponent, /if \(event\.key === "Escape"\) setEditingField\(null\)/);
 const now = new Date(2026, 9, 5, 12).getTime();
 const dated = (id, status, day) => ({
   ...projects[0],
@@ -262,6 +298,7 @@ const scoped = scopeWorkspaceToTeam({ id: "t1", leader_id: "leader" }, membershi
 assert.deepEqual(scoped.tasks.map(task => task.id), ["a", "c", "e", "g"]);
 assert.deepEqual(scoped.projects.map(project => project.id), ["p1", "p2", "p4"]);
 assert.deepEqual(scoped.people.map(person => person.id), ["member", "leader"]);
+assert.deepEqual(scoped.teamPeople.map(person => person.id), ["member", "leader"]);
 assert.equal(scopeWorkspaceToTeam(undefined, memberships, scopeTasks, scopeProjects, scopePeople).tasks, scopeTasks);
 assert.equal(scopeWorkspaceToTeam({ id: "empty" }, memberships, scopeTasks, scopeProjects, scopePeople).tasks.length, 0);
 console.log("Department scope regressions passed: project departments and legacy assignee fallback work, and other-department/standalone tasks are excluded.");
@@ -277,6 +314,9 @@ console.log("Admin deadline control visibility regressions passed.");
 const listProps = { ...taskPanelProps, projects: [{ id: "panel-project", team_id: "dept" }], detailOnly: false, role: "Admin", onOpenTask() {}, teams: [{ id: "dept", name: "Design" }], teamMembers: [{ team_id: "dept", user_id: "member" }], selectedTeamId: "dept", onTeamChange() {} };
 const listHtml = renderToStaticMarkup(React.createElement(TasksView, listProps));
 assert.match(listHtml, /Filter tasks by department team/);
+assert.match(listHtml, /Filter tasks by team member/);
+assert.match(listHtml, /aria-pressed="false">Sample Member<\/button>/);
+assert.match(listHtml, /aria-pressed="true">All members<\/button>/);
 assert.match(listHtml, /class="task-list-row"/);
 assert.match(listHtml, /aria-label="Edit Panel task"/);
 assert.match(listHtml, /task-extra-filters[^>]*hidden/);

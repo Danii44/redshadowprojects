@@ -3,7 +3,7 @@ import React from "react";
 import { Edit2, Eye, Trash2, Users, X } from "lucide-react";
 import { PROJECT_STATUSES } from "@/lib/constants";
 import type { Project, Role, Team, User } from "@/lib/types";
-import { canEdit, getInitials } from "@/lib/utils";
+import { canEdit, getInitials, projectStatusHighlight } from "@/lib/utils";
 
 export interface ProjectEditFormState {
   name: string;
@@ -314,7 +314,7 @@ export function ProjectDetailDrawer({
                       onChange={(e) =>
                         setEditForm((current) => ({ ...current, status: e.target.value }))
                       }
-                      className="mt-1 h-10 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border cursor-pointer"
+                      className={`mt-1 h-10 w-full rounded-xl border px-3 text-sm font-semibold outline-none focus:ring-4 focus:ring-red-border cursor-pointer ${projectStatusHighlight(editForm.status)}`}
                     >
                       {PROJECT_STATUSES.map(([val, label]) => (
                         <option key={val} value={val}>
