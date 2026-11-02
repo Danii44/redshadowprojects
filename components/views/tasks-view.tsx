@@ -21,6 +21,7 @@ import { scopeWorkspaceToTeam } from "@/lib/team-scope";
 import { isActiveProject } from "@/components/dashboard/data";
 import { TaskDeadlineEditor } from "@/components/tasks/task-deadline-editor";
 import { TaskCard } from "@/components/task-card";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import type { Project, Role, Task, User, Team, TeamMember } from "@/lib/types";
 import { canEdit, updateTaskWithFallback } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
@@ -102,8 +103,6 @@ export function TasksView({
   const [page, setPage] = useState(1);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [taskProjectSearch, setTaskProjectSearch] = useState("");
-  const [taskAssigneeSearch, setTaskAssigneeSearch] = useState("");
   const [editProjectSearch, setEditProjectSearch] = useState("");
   const [editAssigneeSearch, setEditAssigneeSearch] = useState("");
   const [taskForm, setTaskForm] = useState({
@@ -124,11 +123,6 @@ export function TasksView({
   });
   const [savingTaskEdit, setSavingTaskEdit] = useState(false);
 
-  const taskProjectOptions = activeProjects.filter((project) =>
-    `${project.name} ${project.code ?? ""} ${project.client ?? ""}`
-      .toLowerCase()
-      .includes(taskProjectSearch.trim().toLowerCase()),
-  );
   const selectedEditProject = projects.find(
     (project) => project.id === editTaskForm.projectId,
   );
@@ -142,9 +136,6 @@ export function TasksView({
       .toLowerCase()
       .includes(editProjectSearch.trim().toLowerCase()),
   );
-  const taskAssigneeOptions = people.filter((person) =>
-    `${person.name} ${person.role}`.toLowerCase().includes(taskAssigneeSearch.trim().toLowerCase()),
-  ).sort((a, b) => a.name.localeCompare(b.name));
   const editAssigneeOptions = people.filter((person) =>
     `${person.name} ${person.role}`.toLowerCase().includes(editAssigneeSearch.trim().toLowerCase()),
   ).sort((a, b) => a.name.localeCompare(b.name));
@@ -286,8 +277,6 @@ export function TasksView({
     notify("Task created successfully");
     setCreating(false);
     setTaskForm({ title: "", projectId: "", assigneeId: "", deadline: "" });
-    setTaskProjectSearch("");
-    setTaskAssigneeSearch("");
     refresh();
   };
 
@@ -592,8 +581,6 @@ export function TasksView({
           {userCanEdit && (
             <button
               onClick={() => {
-                setTaskProjectSearch("");
-                setTaskAssigneeSearch("");
                 setCreating(true);
               }}
               className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-on-strong shadow-xs hover:bg-red-strong transition cursor-pointer"
@@ -921,68 +908,42 @@ export function TasksView({
                 <label className="block text-xs font-semibold text-foreground mb-1">
                   Project (optional)
                 </label>
-                <input
-                  type="search"
-                  aria-label="Search active projects"
-                  placeholder="Search active projects..."
-                  value={taskProjectSearch}
-                  onChange={(e) => setTaskProjectSearch(e.target.value)}
-                  className="mb-2 w-full rounded-xl border border-border bg-card p-2.5 text-xs font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
-                />
-                <select
-                  aria-label="Project"
+                <SearchableSelect
+                  ariaLabel="Project"
+                  placeholder="Select a project..."
+                  resetLabel="No project (General work)"
                   value={taskForm.projectId}
-                  onChange={(e) =>
-                    setTaskForm({ ...taskForm, projectId: e.target.value })
+                  onChange={(projectId) =>
+                    setTaskForm({ ...taskForm, projectId })
                   }
-                  className="w-full rounded-xl border border-border bg-card p-2.5 text-xs font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
-                >
-                  <option value="">No project (General work)</option>
-                  {taskProjectOptions.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                {!taskProjectOptions.length && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    No active projects match this search.
-                  </p>
-                )}
+                  options={activeProjects.map((project) => ({
+                    value: project.id,
+                    label: project.name,
+                    keywords: `${project.code ?? ""} ${project.client ?? ""}`,
+                  }))}
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-foreground mb-1">
                   Assignee
                 </label>
-                <input
-                  type="search"
-                  aria-label="Search assignees"
+                <SearchableSelect
+                  ariaLabel="Assignee"
                   placeholder="Search people..."
-                  value={taskAssigneeSearch}
-                  onChange={(e) => setTaskAssigneeSearch(e.target.value)}
-                  className="mb-2 w-full rounded-xl border border-border bg-card p-2.5 text-xs font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
-                />
-                <select
-                  aria-label="Assignee"
+                  resetLabel="Unassigned"
                   value={taskForm.assigneeId}
-                  onChange={(e) =>
-                    setTaskForm({ ...taskForm, assigneeId: e.target.value })
+                  onChange={(assigneeId) =>
+                    setTaskForm({ ...taskForm, assigneeId })
                   }
-                  className="w-full rounded-xl border border-border bg-card p-2.5 text-xs font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
-                >
-                  <option value="">Unassigned</option>
-                  {taskAssigneeOptions.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.name} ({person.role})
-                    </option>
-                  ))}
-                </select>
-                {!taskAssigneeOptions.length && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    No people match this search.
-                  </p>
-                )}
+                  options={people
+                    .toSorted((a, b) => a.name.localeCompare(b.name))
+                    .map((person) => ({
+                      value: person.id,
+                      label: person.name,
+                      keywords: person.role,
+                    }))}
+                />
               </div>
 
               <div>
