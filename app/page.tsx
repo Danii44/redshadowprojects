@@ -18,6 +18,9 @@ import { NotificationsView } from "@/components/views/notifications-view";
 import { CalendarView } from "@/components/views/calendar-view";
 import { ReportsView } from "@/components/views/reports-view";
 import { SettingsView } from "@/components/views/settings-view";
+import { AIAssistantView } from "@/components/views/ai-assistant-view";
+import { AISidePanel } from "@/components/ai/ai-side-panel";
+import { CommandPalette } from "@/components/command-palette";
 
 // Hooks & Types
 import { useWorkspace } from "@/hooks/use-workspace";
@@ -71,6 +74,9 @@ export default function Home() {
   const [accountPanel, setAccountPanel] = useState<
     "profile" | "password" | null
   >(null);
+  const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
+  const [aiSidePanelOpen, setAiSidePanelOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const loginNotificationSentRef = useRef(false);
 
   const navigateToView = useCallback((next: View) => {
@@ -348,9 +354,16 @@ export default function Home() {
         menuOpen={menuOpen}
         setMenuOpen={setMenuOpen}
         setAccountPanel={setAccountPanel}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
       />
 
-      <main inert={menuOpen} className="min-w-0 lg:pl-[232px]">
+      <main
+        inert={menuOpen}
+        className={`min-w-0 transition-all duration-200 ease-out ${
+          sidebarCollapsed ? "lg:pl-[68px]" : "lg:pl-[232px]"
+        }`}
+      >
         <Header
           view={view}
           menuOpen={menuOpen}
@@ -366,6 +379,8 @@ export default function Home() {
           setView={navigateToView}
           notifications={notifications}
           setMenuOpen={setMenuOpen}
+          onToggleAi={() => setAiSidePanelOpen((prev) => !prev)}
+          onOpenCmdk={() => setCmdPaletteOpen(true)}
         />
 
         <div
@@ -472,6 +487,16 @@ export default function Home() {
               />
             )}
 
+            {view === "AI Assistant" && (
+              <AIAssistantView
+                projects={teamScope.projects}
+                tasks={teamScope.tasks}
+                userName={userName}
+                notify={notify}
+                onRefresh={onRefresh}
+              />
+            )}
+
             {view === "Calendar" && (
               <CalendarView
                 onOpenTask={openTask}
@@ -558,6 +583,36 @@ export default function Home() {
           notify={notify}
         />
       )}
+
+      <AISidePanel
+        open={aiSidePanelOpen}
+        onClose={() => setAiSidePanelOpen(false)}
+        projects={teamScope.projects}
+        tasks={teamScope.tasks}
+        userName={userName}
+        notify={notify}
+        onRefresh={onRefresh}
+      />
+
+      <CommandPalette
+        open={cmdPaletteOpen}
+        onOpenChange={setCmdPaletteOpen}
+        onNavigate={navigateToView}
+        projects={teamScope.projects}
+        tasks={teamScope.tasks}
+        onSelectProject={(id) => {
+          setSelectedProjectId(id);
+          navigateToView("Projects");
+        }}
+        onOpenTask={openTask}
+        onCreateTask={() => {
+          navigateToView("Tasks");
+        }}
+        onCreateProject={() => {
+          setInitialCreate(true);
+          navigateToView("Projects");
+        }}
+      />
     </div>
   );
 }

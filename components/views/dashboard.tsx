@@ -10,6 +10,7 @@ import {
   CalendarCheck,
   Plus,
   ListTodo,
+  Bot,
 } from "lucide-react";
 import type { Project, Role, Task, User, View } from "@/lib/types";
 import { MetricCard } from "@/components/dashboard/metric-card";
@@ -31,7 +32,6 @@ import {
 } from "@/components/dashboard/data";
 import {
   DashboardGreeting,
-  DashboardMascot,
   dashboardGreeting,
 } from "./dashboard-greeting";
 
@@ -75,11 +75,11 @@ export function Dashboard({
   onTaskQueue,
   teamName = "All departments",
   onReviewDecision,
-  notify = () => {},
+  notify = () => { },
   onRefresh,
 }: DashboardProps) {
   const [now, setNow] = React.useState(() => Date.now());
-  const [tableStatus, setTableStatus] = React.useState<string>("all");
+  const [tableStatus, setTableStatus] = React.useState<string>("priority");
   const [quickTaskOpen, setQuickTaskOpen] = React.useState(false);
 
   const filterTableTo = (status: string) => {
@@ -156,8 +156,8 @@ export function Dashboard({
     },
     {
       label: "Delivered",
-      value: counts.delivered + counts.closed,
-      detail: "Delivered or closed",
+      value: counts.delivered,
+      detail: `${counts.closed} completed`,
       icon: CheckCircle2,
       tone: "green",
       onClick: () => filterTableTo("delivered"),
@@ -225,11 +225,18 @@ export function Dashboard({
             <p className="studio-eyebrow">Red Shadow Designs / Studio Dashboard{teamName !== "All departments" && ` / ${teamName}`}</p>
             <div className="studio-greeting-title">
               <h1>{dashboardGreeting(now)}, {userName}.</h1>
-              <DashboardMascot />
             </div>
             <p>Here&apos;s what&apos;s happening with your projects today.</p>
           </div>
           <div className="studio-page-actions">
+            <button
+              className="studio-button"
+              onClick={() => setView("AI Assistant")}
+              title="Open AI Project Coordinator"
+            >
+              <Bot size={16} className="text-[#7c6af2]" />
+              AI Insights
+            </button>
             <button
               className="studio-button"
               onClick={() => setView("Daily Work")}
@@ -275,65 +282,77 @@ export function Dashboard({
             <MetricCard key={metric.label} {...metric} />
           ))}
         </div>
-        <div className="studio-insights">
-          {member ? (
-            <MemberTasks
-              onOpenTask={onOpenTask}
-              tasks={myTasks}
-              onViewTasks={() => setView("My Tasks")}
-            />
-          ) : (
-            <ApprovalPanel
-              onOpenTask={onOpenTask}
-              now={now}
-              tasks={tasks}
+
+        {/* 2-Column Linear Workspace Layout: Primary Projects on Left, Triage/Insights on Right */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Main Operational Column: Projects Table (7 cols on lg, 8 cols on xl) */}
+          <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-5 min-w-0">
+            <ProjectTable
+              personal={role !== "Admin"}
               projects={projects}
               people={people}
-              onReviewDecision={onReviewDecision}
-              onViewAll={() => onTaskQueue ? onTaskQueue("review") : setView("Tasks")}
+              now={now}
+              onSelect={select}
+              onCalendar={() => setView("Calendar")}
+              statusFilter={tableStatus}
+              onStatusFilterChange={setTableStatus}
             />
-          )}
-          <StatusOverview projects={projects} onSelectStatus={filterTableTo} />
-          <TeamOverview
-            partial={member}
-            projects={projects}
-            people={teamPeople}
-            onViewTeam={!member ? () => setView("Team") : undefined}
-          />
+          </div>
+
+          {/* Triage & Companion Column: Approvals, Deadlines, and Studio Health (5 cols on lg, 4 cols on xl) */}
+          <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-5 min-w-0">
+            {member ? (
+              <MemberTasks
+                onOpenTask={onOpenTask}
+                tasks={myTasks}
+                onViewTasks={() => setView("My Tasks")}
+              />
+            ) : (
+              <ApprovalPanel
+                onOpenTask={onOpenTask}
+                now={now}
+                tasks={tasks}
+                projects={projects}
+                people={people}
+                onReviewDecision={onReviewDecision}
+                onViewAll={() => onTaskQueue ? onTaskQueue("review") : setView("Tasks")}
+              />
+            )}
+
+            <DeadlineList
+              tasks={visibleTasks}
+              onOpenTask={onOpenTask}
+              projects={projects}
+              people={people}
+              now={now}
+              onSelect={select}
+              onCalendar={() => setView("Calendar")}
+            />
+
+            <AttentionList
+              projects={projects}
+              people={people}
+              now={now}
+              onSelect={select}
+            />
+
+            <StatusOverview projects={projects} onSelectStatus={filterTableTo} />
+
+            <RecentUpdates
+              tasks={visibleTasks}
+              projects={projects}
+              onOpenTask={onOpenTask}
+              onSelectProject={select}
+            />
+
+            <TeamOverview
+              partial={member}
+              projects={projects}
+              people={teamPeople}
+              onViewTeam={!member ? () => setView("Team") : undefined}
+            />
+          </div>
         </div>
-        <div className="studio-deadlines">
-          <AttentionList
-            projects={projects}
-            people={people}
-            now={now}
-            onSelect={select}
-          />
-          <DeadlineList
-            tasks={visibleTasks}
-            onOpenTask={onOpenTask}
-            projects={projects}
-            people={people}
-            now={now}
-            onSelect={select}
-            onCalendar={() => setView("Calendar")}
-          />
-          <RecentUpdates
-            tasks={visibleTasks}
-            projects={projects}
-            onOpenTask={onOpenTask}
-            onSelectProject={select}
-          />
-        </div>
-        <ProjectTable
-          personal={role !== "Admin"}
-          projects={projects}
-          people={people}
-          now={now}
-          onSelect={select}
-          onCalendar={() => setView("Calendar")}
-          statusFilter={tableStatus}
-          onStatusFilterChange={setTableStatus}
-        />
         <QuickTaskModal
           open={quickTaskOpen}
           onClose={() => setQuickTaskOpen(false)}

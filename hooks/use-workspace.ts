@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Notification, Project, Role, Task, User, Team, TeamMember } from "@/lib/types";
+import type { MyTaskBucket, Notification, Project, Role, Task, User, Team, TeamMember } from "@/lib/types";
 import { deadlineTone, getAppRole } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import { sendBrowserNotification } from "@/lib/notifications";
@@ -42,6 +42,9 @@ type TaskRowData = {
   title: string;
   status?: string | null;
   due_at?: string | null;
+  reminder_at?: string | null;
+  my_tasks_bucket?: MyTaskBucket | null;
+  my_tasks_position?: number;
   priority?: string | null;
   completion_percentage?: number | null;
   created_by?: string | null;

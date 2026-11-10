@@ -28,6 +28,30 @@ export async function updateTaskWithFallback(
     .eq("id", taskId);
 }
 
+/**
+ * When a task is assigned to a person, if its parent project is in "open" status,
+ * automatically advance the project status to "in_progress".
+ */
+export async function syncProjectStatusOnTaskAssignment(
+  supabase: SupabaseClient | null | undefined,
+  projectId?: string | null,
+  assigneeId?: string | null,
+) {
+  if (!supabase || !projectId || !assigneeId) return;
+  try {
+    await supabase
+      .from("projects")
+      .update({
+        status: "in_progress",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", projectId)
+      .eq("status", "open");
+  } catch {
+    // Ignore network or permission errors
+  }
+}
+
 /** Normalize any status string (including legacy values) to a canonical ProjectStatus */
 export function normalizeProjectStatus(
   status?: string | null,
@@ -189,6 +213,34 @@ export function deadlineTone(
   return "text-muted-foreground";
 }
 
+/** Format a countdown string similar to Fiverr (e.g. 8d, 10h) */
+export function formatFiverrCountdown(
+  deadline?: string | null,
+  projectType?: string | null,
+): string {
+  if (projectType === "hourly_ongoing") return "Ongoing";
+  if (!deadline) return "No deadline";
+  const deadlineMs = new Date(deadline).getTime();
+  const diffMs = deadlineMs - Date.now();
+  const absMs = Math.abs(diffMs);
+  const totalHours = absMs / (1000 * 60 * 60);
+  const days = Math.floor(totalHours / 24);
+  const hours = Math.floor(totalHours % 24);
+  if (diffMs < 0) {
+    return days > 0 ? `${days}d, ${hours}h late` : `${hours}h late`;
+  }
+  return days > 0 ? `${days}d, ${hours}h` : `${hours}h left`;
+}
+
+/** Check if a project is past its deadline */
+export function isProjectLate(
+  deadline?: string | null,
+  projectType?: string | null,
+): boolean {
+  if (projectType === "hourly_ongoing" || !deadline) return false;
+  return new Date(deadline).getTime() < Date.now();
+}
+
 /** Parse any role value into the canonical Role type */
 export function getAppRole(value: unknown): Role {
   const normalized = String(value ?? "")
@@ -213,11 +265,101 @@ export function canChangeStatus(role: Role): boolean {
 }
 
 /** Derive initials from a full name (e.g. "Danish R." → "DR") */
-export function getInitials(name: string): string {
+export function getInitials(name?: string | null): string {
+  if (!name) return "";
   return name
-    .split(" ")
+    .trim()
+    .split(/\s+/)
     .map((part) => part[0])
     .join("")
     .slice(0, 2)
     .toUpperCase();
+}
+
+export interface ProjectColorTheme {
+  name: string;
+  hex: string;
+  bgHex: string;
+  borderHex: string;
+  badgeClass: string;
+  dotClass: string;
+  barClass: string;
+}
+
+export const PROJECT_COLOR_PALETTES: ProjectColorTheme[] = [
+  {
+    name: "purple",
+    hex: "#7C6AF2",
+    bgHex: "#27233D",
+    borderHex: "#533E66",
+    badgeClass: "bg-purple-soft text-purple border-purple-border",
+    dotClass: "bg-[#7C6AF2]",
+    barClass: "bg-[#7C6AF2]/20 border-l-[#7C6AF2] text-[#C3A6E9]",
+  },
+  {
+    name: "blue",
+    hex: "#3B82F6",
+    bgHex: "#1E2838",
+    borderHex: "#3B4E6D",
+    badgeClass: "bg-blue-soft text-blue border-blue-border",
+    dotClass: "bg-[#3B82F6]",
+    barClass: "bg-[#3B82F6]/20 border-l-[#3B82F6] text-[#A5C5F5]",
+  },
+  {
+    name: "cyan",
+    hex: "#06B6D4",
+    bgHex: "#1C2E34",
+    borderHex: "#33535A",
+    badgeClass: "bg-cyan-soft text-cyan border-cyan-border",
+    dotClass: "bg-[#06B6D4]",
+    barClass: "bg-[#06B6D4]/20 border-l-[#06B6D4] text-[#8FD0DC]",
+  },
+  {
+    name: "green",
+    hex: "#10B981",
+    bgHex: "#1C2E24",
+    borderHex: "#355642",
+    badgeClass: "bg-green-soft text-green border-green-border",
+    dotClass: "bg-[#10B981]",
+    barClass: "bg-[#10B981]/20 border-l-[#10B981] text-[#93D3B2]",
+  },
+  {
+    name: "amber",
+    hex: "#F59E0B",
+    bgHex: "#322B1C",
+    borderHex: "#5E5132",
+    badgeClass: "bg-amber-soft text-amber border-amber-border",
+    dotClass: "bg-[#F59E0B]",
+    barClass: "bg-[#F59E0B]/20 border-l-[#F59E0B] text-[#EBC47B]",
+  },
+  {
+    name: "rose",
+    hex: "#F43F5E",
+    bgHex: "#361F25",
+    borderHex: "#523138",
+    badgeClass: "bg-red-soft text-red border-red-border",
+    dotClass: "bg-[#F43F5E]",
+    barClass: "bg-[#F43F5E]/20 border-l-[#F43F5E] text-[#FFACB2]",
+  },
+  {
+    name: "indigo",
+    hex: "#6366F1",
+    bgHex: "#22233D",
+    borderHex: "#45466A",
+    badgeClass: "bg-purple-soft text-purple border-purple-border",
+    dotClass: "bg-[#6366F1]",
+    barClass: "bg-[#6366F1]/20 border-l-[#6366F1] text-[#C3A6E9]",
+  },
+];
+
+/** Return a persistent deterministic color palette for a project */
+export function getProjectTheme(projectId?: string | null): ProjectColorTheme {
+  if (!projectId) return PROJECT_COLOR_PALETTES[0];
+  let hash = 0;
+  for (let i = 0; i < projectId.length; i++) {
+    hash = (hash << 5) - hash + projectId.charCodeAt(i);
+    hash |= 0;
+  }
+  const index = Math.abs(hash) % PROJECT_COLOR_PALETTES.length;
+  return PROJECT_COLOR_PALETTES[index];
 }

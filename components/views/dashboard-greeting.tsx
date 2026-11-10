@@ -1,23 +1,8 @@
-import { Sparkles } from "lucide-react";
+import React from "react";
+import { Info } from "lucide-react";
 import type { Project, Role, Task } from "@/lib/types";
 import { isActiveProject, daysLeft } from "@/components/dashboard/data";
 import { isTaskActive, matchesTaskFocus } from "@/lib/task-focus";
-
-export function DashboardMascot() {
-  return (
-    <span className="studio-greeting-mascot" role="img" aria-label="A friendly mascot waving hello">
-      <span className="studio-mascot-body" aria-hidden="true" />
-      <span className="studio-mascot-head" aria-hidden="true">
-        <span className="studio-mascot-eyes" />
-        <span className="studio-mascot-smile" />
-      </span>
-      <span className="studio-mascot-wave" aria-hidden="true">
-        <span className="studio-mascot-arm" />
-      </span>
-      {/* Add the greeting/update bubble here if we want to use it again. */}
-    </span>
-  );
-}
 
 export function dashboardGreeting(now: number) {
   const hour = new Date(now).getHours();
@@ -55,9 +40,9 @@ export function DashboardGreeting({
   ].filter(Boolean);
 
   return (
-    <aside className="studio-briefing" aria-label="Daily briefing">
+    <aside className="studio-briefing" aria-label="Operational status">
       <div className="studio-briefing-icon">
-        <Sparkles size={17} aria-hidden="true" />
+        <Info size={17} aria-hidden="true" />
       </div>
       <div className="min-w-0">
         <p>
@@ -69,7 +54,7 @@ export function DashboardGreeting({
             : ""}{" "}
           {updates.length
             ? `${updates.join(" · ")}.`
-            : "You're all caught up on task deadlines and reviews."}
+            : "All task deadlines and reviews are currently on schedule."}
         </p>
       </div>
     </aside>

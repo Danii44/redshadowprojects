@@ -1,4 +1,4 @@
-import { Bell, Menu as MenuIcon } from "lucide-react";
+import { Bell, Menu as MenuIcon, Bot, Command as CommandIcon } from "lucide-react";
 import type {
   Notification,
   Role,
@@ -25,6 +25,8 @@ interface HeaderProps {
   notifications: Notification[];
   setMenuOpen: (open: boolean) => void;
   setAccountPanel: (panel: "profile" | "password" | null) => void;
+  onToggleAi?: () => void;
+  onOpenCmdk?: () => void;
 }
 export function Header({
   role,
@@ -38,6 +40,8 @@ export function Header({
   onTask,
   notifications,
   setMenuOpen,
+  onToggleAi,
+  onOpenCmdk,
 }: HeaderProps) {
   const unread = notifications.filter(
     (notification) => !notification.read_at,
@@ -54,16 +58,38 @@ export function Header({
         <MenuIcon size={21} />
       </button>
       <span className="studio-toolbar-title">{view}</span>
-      <GlobalSearch
-        projects={projects}
-        tasks={tasks}
-        people={people}
-        role={role}
-        onProject={onProject}
-        onTask={onTask}
-        onView={setView}
-      />
+      <div className="flex-1 max-w-md mx-2 flex items-center gap-2">
+        <GlobalSearch
+          projects={projects}
+          tasks={tasks}
+          people={people}
+          role={role}
+          onProject={onProject}
+          onTask={onTask}
+          onView={setView}
+        />
+        {onOpenCmdk && (
+          <button
+            onClick={onOpenCmdk}
+            title="Open command palette (Ctrl+K)"
+            className="hidden sm:flex items-center gap-1.5 rounded-lg border border-border bg-[#1b1d24] px-2 py-1.5 text-[11px] font-mono text-muted-foreground hover:text-foreground hover:border-[#7c6af2] transition cursor-pointer"
+          >
+            <CommandIcon size={12} />
+            <span>K</span>
+          </button>
+        )}
+      </div>
       <div className="studio-toolbar-actions">
+        {onToggleAi && (
+          <button
+            className="studio-icon-button relative hover:bg-[#7c6af2]/10"
+            aria-label="Open AI Assistant"
+            title="Open AI Assistant"
+            onClick={onToggleAi}
+          >
+            <Bot size={18} className="text-[#7c6af2]" />
+          </button>
+        )}
         <button
           className="studio-icon-button"
           aria-label={`Open notifications${unread ? `, ${unread} unread` : ""}`}
@@ -74,7 +100,6 @@ export function Header({
           {unread > 0 && <span className="studio-notification-dot" />}
         </button>
         <ThemeToggle />
-
       </div>
     </header>
   );

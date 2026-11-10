@@ -339,7 +339,7 @@ assert.match(emptyTeamHtml, /No tasks found/);
 assert.match(emptyTeamHtml, /Reset filters/);
 assert.match(managerPanelHtml, /Change deadline/);
 assert.match(memberPanelHtml, /Submit for review/);
-assert.match(html, /studio-greeting-mascot/);
+assert.match(html, /studio-greeting-title/);
 assert.equal((html.match(/class="studio-metric"/g) ?? []).length, 6);
 console.log("Simplified task UX regressions passed: department filtering, empty states, compact list, and role-specific detail actions.");
 

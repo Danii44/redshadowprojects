@@ -13,7 +13,8 @@ export type View =
   | "Revisions"
   | "Team"
   | "Notifications"
-  | "Settings";
+  | "Settings"
+  | "AI Assistant";
 
 /** Canonical project status values stored in the database */
 export type ProjectStatus =
@@ -124,6 +125,8 @@ export interface Project extends ProjectRow {
 }
 
 /** Raw task row from Supabase */
+export type MyTaskBucket = "today" | "upcoming" | "later";
+
 export interface TaskRow {
   id: string;
   project_id?: string | null;
@@ -138,6 +141,9 @@ export interface TaskRow {
   priority?: string;
   completion_percentage?: number;
   due_at?: string | null;
+  reminder_at?: string | null;
+  my_tasks_bucket?: MyTaskBucket | null;
+  my_tasks_position?: number;
   blocked_reason?: string | null;
   blocked_at?: string | null;
   submitted_at?: string | null;

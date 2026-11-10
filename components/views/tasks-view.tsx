@@ -7,8 +7,6 @@ import {
   CheckCircle2,
   FileText,
   Layers,
-  List,
-  Columns3,
   Plus,
   Search,
   Clock,
@@ -21,9 +19,10 @@ import { scopeWorkspaceToTeam } from "@/lib/team-scope";
 import { isActiveProject } from "@/components/dashboard/data";
 import { TaskDeadlineEditor } from "@/components/tasks/task-deadline-editor";
 import { TaskCard } from "@/components/task-card";
+import { PersonalTasksView } from "@/components/views/personal-tasks-view";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import type { Project, Role, Task, User, Team, TeamMember } from "@/lib/types";
-import { canEdit, updateTaskWithFallback } from "@/lib/utils";
+import { canEdit, syncProjectStatusOnTaskAssignment, updateTaskWithFallback } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 
 function localDateInput(value?: string | null) {
@@ -81,7 +80,6 @@ export function TasksView({
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60000); return () => window.clearInterval(timer); }, []);
   const [focus, setFocus] = useState<TaskFocus>(initialFocus);
   const tasks = teamScope.tasks;
-  const [viewMode, setViewMode] = useState<"list" | "board">("list");
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [loggingProgressTask, setLoggingProgressTask] = useState<Task | null>(
     null,
@@ -242,6 +240,7 @@ export function TasksView({
 
     if (!supabase) return notify("Database connection is unavailable.");
     {
+      const initialStatus = taskForm.assigneeId ? "in_progress" : "open";
       const { error } = await supabase.from("tasks").insert([
         {
           title: taskForm.title.trim(),
@@ -251,13 +250,18 @@ export function TasksView({
           due_at: taskForm.deadline
             ? new Date(taskForm.deadline).toISOString()
             : null,
-          status: "open",
+          status: initialStatus,
         },
       ]);
 
       if (error) return notify(`Error creating task: ${error.message}`);
 
       if (taskForm.assigneeId && taskForm.projectId) {
+        await syncProjectStatusOnTaskAssignment(
+          supabase,
+          taskForm.projectId,
+          taskForm.assigneeId,
+        );
         const { error: membershipError } = await supabase
           .from("project_members")
           .upsert(
@@ -305,14 +309,34 @@ export function TasksView({
     const dueAt = editTaskForm.deadline
       ? new Date(`${editTaskForm.deadline}T17:00:00`).toISOString()
       : null;
+    let reminderAt = null;
+    if (editTaskForm.deadline && editingTask.reminder_at) {
+      reminderAt = new Date(`${editTaskForm.deadline}T17:00:00`);
+      if (new Date(editingTask.reminder_at).getHours() === 9) {
+        reminderAt.setHours(9, 0, 0, 0);
+      } else {
+        reminderAt.setHours(16, 0, 0, 0);
+      }
+    }
+    const nextStatus =
+      editTaskForm.assigneeId && editTaskForm.status === "open"
+        ? "in_progress"
+        : editTaskForm.status;
+
     const { error } = await supabase.from("tasks").update({
       title: editTaskForm.title.trim(),
       description: editTaskForm.description.trim() || null,
       project_id: editTaskForm.projectId || null,
       assignee_id: editTaskForm.assigneeId || null,
       priority: editTaskForm.priority,
-      status: editTaskForm.status,
+      status: nextStatus,
       due_at: dueAt,
+      my_tasks_bucket: !editTaskForm.deadline
+        ? "later"
+        : editTaskForm.deadline <= localDateInput(new Date().toISOString())
+          ? "today"
+          : "upcoming",
+      reminder_at: reminderAt?.toISOString() ?? null,
       updated_at: new Date().toISOString(),
     }).eq("id", editingTask.id);
 
@@ -322,6 +346,11 @@ export function TasksView({
     }
 
     if (editTaskForm.assigneeId && editTaskForm.projectId) {
+      await syncProjectStatusOnTaskAssignment(
+        supabase,
+        editTaskForm.projectId,
+        editTaskForm.assigneeId,
+      );
       const { error: membershipError } = await supabase.from("project_members")
         .upsert(
           { project_id: editTaskForm.projectId, user_id: editTaskForm.assigneeId },
@@ -504,32 +533,23 @@ export function TasksView({
     refresh();
   };
 
-  const taskBoardColumns = [
-    {
-      label: "To Do",
-      states: ["Open"],
-      color: "border-t-blue",
-      badge: "bg-blue-soft text-blue",
-    },
-    {
-      label: "In Progress",
-      states: ["In Progress"],
-      color: "border-t-blue",
-      badge: "bg-blue-soft text-blue",
-    },
-    {
-      label: "In Review",
-      states: ["In Review", "In Revision"],
-      color: "border-t-amber",
-      badge: "bg-amber-soft text-amber",
-    },
-    {
-      label: "Completed",
-      states: ["Closed", "Completed", "Cancelled"],
-      color: "border-t-green",
-      badge: "bg-green-soft text-green",
-    },
-  ];
+  if (title === "My Tasks" && !detailOnly) {
+    return (
+      <PersonalTasksView
+        tasks={tasks}
+        projects={projects}
+        people={people}
+        profileId={profileId}
+        role={role}
+        notify={notify}
+        onRefresh={refresh}
+        onOpenTask={onOpenTask}
+        updateTask={updateTask}
+        onSubmitProjectTask={handleQuickCompleteTask}
+        initialFocus={focus}
+      />
+    );
+  }
 
   return (
     <div className="task-workspace space-y-6">
@@ -537,7 +557,7 @@ export function TasksView({
       {/* Header & Controls */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-red">
+          <p className="text-xs font-semibold uppercase tracking-widest text-[#7C6AF2]">
             {title === "My Tasks" ? "Your workspace" : "Task Management"}
           </p>
           <h1 className="mt-0.5 text-2xl sm:text-3xl font-semibold text-foreground">
@@ -549,41 +569,13 @@ export function TasksView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-          {/* View Mode Toggle */}
-          <div className="flex items-center rounded-xl border border-border bg-card p-1 shadow-2xs">
-            <button
-              aria-pressed={viewMode === "list"}
-              onClick={() => setViewMode("list")}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                viewMode === "list"
-                  ? "bg-strong text-on-strong"
-                  : "text-secondary-foreground hover:bg-muted"
-              }`}
-            >
-              <List size={14} />
-              List
-            </button>
-            <button
-              aria-pressed={viewMode === "board"}
-              onClick={() => setViewMode("board")}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                viewMode === "board"
-                  ? "bg-strong text-on-strong"
-                  : "text-secondary-foreground hover:bg-muted"
-              }`}
-            >
-              <Columns3 size={14} />
-              Board
-            </button>
-          </div>
-
           {/* Create Task Button */}
           {userCanEdit && (
             <button
               onClick={() => {
                 setCreating(true);
               }}
-              className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-on-strong shadow-xs hover:bg-red-strong transition cursor-pointer"
+              className="flex items-center gap-2 rounded-xl bg-[#7C6AF2] px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#6855E0] transition cursor-pointer"
             >
               <Plus size={16} />
               New Task
@@ -682,195 +674,104 @@ export function TasksView({
       </section>
 
       </>}
-      {/* Main View: List or Board */}
-      {viewMode === "list" ? (
-        <div className={detailOnly ? "grid grid-cols-1 gap-3" : "task-list"}>
-          {visibleTasks.length === 0 ? (
-            <div className="col-span-full grid place-items-center rounded-2xl border border-dashed border-border bg-card p-12 text-center">
-              <Layers className="h-10 w-10 text-muted-foreground mb-3" />
-              <h3 className="text-sm font-semibold text-foreground">
-                No tasks found
-              </h3>
-              <p className="mt-1 text-xs text-muted-foreground max-w-sm">
-                {searchQuery || selectedTeamId !== "all" || focus !== "active" || selectedPersonId !== "all" || urgency !== "all" || taskStatusFilter !== "all" ? "Try another search or reset the filters." : "New assignments will appear here when work is assigned to you."}
-              </p>
-              {(searchQuery || selectedTeamId !== "all" || focus !== "active" || selectedPersonId !== "all" || urgency !== "all" || taskStatusFilter !== "all") && <button className="studio-button mt-4" onClick={resetFilters}>Reset filters</button>}
-            </div>
-          ) : (
-            pageTasks.map((task) => (!detailOnly && onOpenTask ?
-              <div className="task-list-entry" key={task.id}>
-                <button type="button" className="task-list-row" onClick={() => onOpenTask(task)} aria-label={`Open ${task.title}`}>
-                  <div className="task-list-title"><strong>{task.title}</strong><span>{task.project || "General work"}</span></div>
-                  <div className="task-list-owner"><PersonIdentity name={task.owner} /></div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge status={task.state} task />
-                    <PriorityBadge priority={task.priority} />
+      {/* Main View: Minimalist List */}
+      <div className={detailOnly ? "grid grid-cols-1 gap-3" : "task-list"}>
+        {visibleTasks.length === 0 ? (
+          <div className="col-span-full grid place-items-center rounded-2xl border border-dashed border-border bg-card p-12 text-center">
+            <Layers className="h-10 w-10 text-muted-foreground mb-3" />
+            <h3 className="text-sm font-semibold text-foreground">
+              No tasks found
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground max-w-sm">
+              {searchQuery || selectedTeamId !== "all" || focus !== "active" || selectedPersonId !== "all" || urgency !== "all" || taskStatusFilter !== "all" ? "Try another search or reset the filters." : "New assignments will appear here when work is assigned to you."}
+            </p>
+            {(searchQuery || selectedTeamId !== "all" || focus !== "active" || selectedPersonId !== "all" || urgency !== "all" || taskStatusFilter !== "all") && <button className="studio-button mt-4" onClick={resetFilters}>Reset filters</button>}
+          </div>
+        ) : (
+          pageTasks.map((task) => (!detailOnly && onOpenTask ?
+            <div className="task-list-entry" key={task.id}>
+              <button type="button" className="task-list-row" onClick={() => onOpenTask(task)} aria-label={`Open ${task.title}`}>
+                <div className="task-list-title">
+                  <strong>{task.title}</strong>
+                  <span>{task.project || "General work"}</span>
+                </div>
+                <div className="task-list-owner">
+                  <PersonIdentity name={task.owner} />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={task.state} task />
+                  <PriorityBadge priority={task.priority} />
+                </div>
+                <div className="task-list-progress-cell flex flex-col justify-center min-w-[90px]">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground mb-1">
+                    <span>{task.completion_percentage ?? 0}%</span>
+                    {task.blocked_reason && <span className="text-amber-500 text-[10px]" title={task.blocked_reason}>Blocked</span>}
                   </div>
-                  <span className={`task-list-deadline ${task.due_at && new Date(task.due_at).getTime() < now && !isCompletedTask(task) ? "text-red" : "text-muted-foreground"}`}>
-                    <Clock size={14}/>{task.due_at ? new Date(task.due_at).toLocaleDateString([], { month: "short", day: "numeric" }) : "No deadline"}
-                  </span>
-                </button>
+                  <div className="w-full bg-[#1B1D24] rounded-full h-1.5 overflow-hidden border border-[#2B2D35]">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${isCompletedTask(task) ? "bg-[#34D399]" : (task.completion_percentage ?? 0) > 0 ? "bg-[#7C6AF2]" : "bg-transparent"}`}
+                      style={{ width: `${Math.min(100, Math.max(0, task.completion_percentage ?? 0))}%` }}
+                    />
+                  </div>
+                </div>
+                <span className={`task-list-deadline ${task.due_at && new Date(task.due_at).getTime() < now && !isCompletedTask(task) ? "text-red" : "text-muted-foreground"}`}>
+                  <Clock size={14}/>{task.due_at ? new Date(task.due_at).toLocaleDateString([], { month: "short", day: "numeric" }) : "No deadline"}
+                </span>
+              </button>
+              <div className="task-list-actions">
+                {canMemberLogWork(task) && (
+                  <button
+                    type="button"
+                    className="task-action-btn task-progress-btn"
+                    onClick={() => startProgressLog(task)}
+                    title="Update progress and log work"
+                  >
+                    <FileText size={13} />
+                    <span>Progress</span>
+                  </button>
+                )}
+                {canMemberLogWork(task) && (
+                  <button
+                    type="button"
+                    className="task-action-btn task-submit-btn"
+                    onClick={() => handleQuickCompleteTask(task)}
+                    disabled={submitting}
+                    title="Submit task for review"
+                  >
+                    <CheckCircle2 size={13} />
+                    <span>Submit</span>
+                  </button>
+                )}
                 {userCanEdit && <button
                   type="button"
                   className="task-edit-button"
                   aria-label={`Edit ${task.title}`}
                   onClick={() => startEditingTask(task)}
                 ><Pencil size={15} />Edit</button>}
-              </div> : <TaskCard
-                key={task.id}
-                t={task}
-                onOpen={onOpenTask ? () => onOpenTask(task) : undefined}
-                onEdit={userCanEdit ? () => startEditingTask(task) : undefined}
-                people={people}
-                updateTask={updateTask}
-                assignTask={updateAssignee}
-                deleteTask={deleteTask}
-                editable={userCanEdit}
-                statusEditable={role !== "Team Member"}
-                canLogWork={canMemberLogWork(task)}
-                workSubmitting={submitting}
-                onLogWork={() => startProgressLog(task)}
-                onDone={() => handleQuickCompleteTask(task)}
-                deadlineEditor={role === "Admin" ? <TaskDeadlineEditor task={task} role={role} notify={notify} onRefresh={refresh} /> : undefined}
-                onDragStart={() => {}}
-              />
-            ))
-          )}
-        </div>
-      ) : (
-        /* Board View (Kanban) */
-        <div
-          role="region"
-          aria-label="Task board"
-          tabIndex={0}
-          className="flex snap-x snap-proximity gap-4 overflow-x-auto pb-4"
-        >
-          {taskBoardColumns.map((col) => {
-            const colTasks = visibleTasks.filter((t) =>
-              col.states.some((s) => s.toLowerCase() === t.state.toLowerCase()),
-            );
-
-            return (
-              <div
-                key={col.label}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const taskId = e.dataTransfer.getData("text/plain");
-                  if (taskId) {
-                    updateTask(taskId, col.states[0]);
-                  }
-                }}
-                className={`flex w-[min(18rem,85vw)] min-w-0 shrink-0 snap-start flex-col rounded-2xl border border-border bg-subtle p-3 border-t-2 ${col.color} min-h-[280px]`}
-              >
-                <div className="mb-3 flex items-center justify-between px-1">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground">
-                    {col.label}
-                  </h3>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${col.badge}`}
-                  >
-                    {colTasks.length}
-                  </span>
-                </div>
-
-                <div className="space-y-2.5 flex-1">
-                  {colTasks.map((task) => (
-                    <div
-                      key={task.id}
-                      draggable={isManagerRole}
-                      onDragStart={(e) =>
-                        e.dataTransfer.setData("text/plain", String(task.id))
-                      }
-                      className="group relative rounded-xl border border-border bg-card p-3.5 shadow-2xs hover:shadow-md transition cursor-grab active:cursor-grabbing"
-                    >
-                      <div className="mb-1.5 flex items-center justify-between">
-                        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate max-w-[140px]">
-                          {task.project || "General"}
-                        </span>
-                        {task.due && (
-                          <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
-                            <Clock size={10} />
-                            {task.due}
-                          </span>
-                        )}
-                      </div>
-
-                      <h4 className="text-base font-semibold text-foreground break-words">
-                        {onOpenTask ? <button type="button" className="text-left hover:text-red" aria-label={`Open ${task.title} in ${task.project || "General work"}`} onClick={() => onOpenTask(task)}>{task.title}</button> : task.title}
-                      </h4>
-                      {userCanEdit && <button
-                        type="button"
-                        className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold text-secondary-foreground hover:bg-subtle"
-                        aria-label={`Edit ${task.title}`}
-                        onClick={() => startEditingTask(task)}
-                      ><Pencil size={13} />Edit task</button>}
-
-                      <div className="mt-3 flex flex-col items-start gap-3 border-t border-border pt-3">
-                        <PersonIdentity name={task.owner} />
-
-                        {/* Status selector */}
-                        {isManagerRole && !onOpenTask ? (
-                          <select
-                            aria-label={`Status for ${task.title}`}
-                            value={task.state}
-                            onChange={(e) =>
-                              updateTask(task.id, e.target.value)
-                            }
-                            className="h-6 rounded-md border border-border bg-subtle px-1.5 text-xs font-semibold text-foreground outline-none cursor-pointer"
-                          >
-                            <option value="Open">Open</option>
-                            <option value="In Progress">In Progress</option>
-                            <option value="In Review">In Review</option>
-                            <option value="In Revision">In Revision</option>
-                            <option value="Completed">Completed</option>
-                          </select>
-                        ) : (
-                          <StatusBadge status={task.state} task />
-                        )}
-                      </div>
-
-                      {role === "Admin" && !onOpenTask && <TaskDeadlineEditor task={task} role={role} notify={notify} onRefresh={refresh} />}
-                      {!onOpenTask && canMemberLogWork(task) && (
-                        <div className="mt-2 flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleQuickCompleteTask(task)}
-                            disabled={submitting}
-                            className="flex flex-1 items-center justify-center gap-1 rounded-lg border border-green-border px-2 py-1.5 text-xs font-semibold text-green hover:bg-green-soft disabled:opacity-50"
-                          >
-                            <CheckCircle2 size={12} />
-                            Submit for review
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => startProgressLog(task)}
-                            disabled={submitting}
-                            className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-strong px-2 py-1.5 text-xs font-semibold text-on-strong hover:bg-strong-hover disabled:opacity-50"
-                          >
-                            <FileText size={12} />
-                            Log Work
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-
-                  {colTasks.length === 0 && (
-                    <div className="flex h-32 flex-col items-center justify-center rounded-xl border border-dashed border-border text-center">
-                      <p className="text-xs font-semibold text-muted-foreground">
-                        No tasks
-                      </p>
-                    </div>
-                  )}
-                </div>
               </div>
-            );
-          })}
-        </div>
-      )}
+            </div> : <TaskCard
+              key={task.id}
+              t={task}
+              onOpen={onOpenTask ? () => onOpenTask(task) : undefined}
+              onEdit={userCanEdit ? () => startEditingTask(task) : undefined}
+              people={people}
+              updateTask={updateTask}
+              assignTask={updateAssignee}
+              deleteTask={deleteTask}
+              editable={userCanEdit}
+              statusEditable={role !== "Team Member"}
+              canLogWork={canMemberLogWork(task)}
+              workSubmitting={submitting}
+              onLogWork={() => startProgressLog(task)}
+              onDone={() => handleQuickCompleteTask(task)}
+              deadlineEditor={role === "Admin" ? <TaskDeadlineEditor task={task} role={role} notify={notify} onRefresh={refresh} /> : undefined}
+              onDragStart={() => {}}
+            />
+          ))
+        )}
+      </div>
 
-      {!detailOnly && viewMode === "list" && visibleTasks.length > 0 && <nav className="task-pagination" aria-label="Task pagination">
+      {!detailOnly && visibleTasks.length > 0 && <nav className="task-pagination" aria-label="Task pagination">
         <span className="studio-meta">Showing {(currentPage - 1) * 12 + 1}–{Math.min(currentPage * 12, visibleTasks.length)} of {visibleTasks.length} tasks</span>
         <div><button className="studio-button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</button>
         <span className="studio-meta">{currentPage} / {pageCount}</span>
@@ -1177,8 +1078,32 @@ export function TasksView({
                 </label>
               </div>
 
-              <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Completion: {progressForm.completionPct}%
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <span>Completion: {progressForm.completionPct}%</span>
+                  <div className="flex items-center gap-1.5">
+                    {[25, 50, 75, 100].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => {
+                          setProgressForm((prev) => ({
+                            ...prev,
+                            completionPct: pct,
+                            taskState: pct === 100 ? "In Review" : prev.taskState,
+                          }));
+                        }}
+                        className={`px-2 py-0.5 rounded text-[11px] font-bold transition cursor-pointer ${
+                          progressForm.completionPct === pct
+                            ? "bg-[#7C6AF2] text-white"
+                            : "bg-[#1B1D24] text-muted-foreground hover:text-foreground border border-[#2B2D35]"
+                        }`}
+                      >
+                        {pct === 100 ? "100% (Done)" : `${pct}%`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <input
                   type="range"
                   min="0"
@@ -1193,7 +1118,7 @@ export function TasksView({
                   }
                   className="mt-2 h-2 w-full accent-primary"
                 />
-              </label>
+              </div>
 
               <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Work Accomplished Notes *

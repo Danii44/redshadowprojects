@@ -6,6 +6,7 @@ export function proxy(request: NextRequest) {
   // Allow static files, API routes, login page, and Next.js internals
   if (
     pathname.startsWith("/login") ||
+    pathname.startsWith("/preview") ||
     pathname.startsWith("/api") ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon")

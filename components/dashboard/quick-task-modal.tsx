@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { X, Calendar, UserCheck, Briefcase } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import type { Project, User } from "@/lib/types";
+import { syncProjectStatusOnTaskAssignment } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 
 interface QuickTaskModalProps {
@@ -48,6 +49,7 @@ export function QuickTaskModal({
 
     setSubmitting(true);
     try {
+      const initialStatus = assigneeId ? "in_progress" : "open";
       const { error } = await supabase.from("tasks").insert([
         {
           title: title.trim(),
@@ -55,7 +57,8 @@ export function QuickTaskModal({
           assignee_id: assigneeId || null,
           created_by: profileId || null,
           due_at: deadline ? new Date(deadline).toISOString() : null,
-          status: "open",
+          priority: priority.toLowerCase() === "urgent" ? "critical" : priority.toLowerCase(),
+          status: initialStatus,
         },
       ]);
 
@@ -66,6 +69,7 @@ export function QuickTaskModal({
       }
 
       if (assigneeId && projectId) {
+        await syncProjectStatusOnTaskAssignment(supabase, projectId, assigneeId);
         await supabase.from("project_members").upsert(
           { project_id: projectId, user_id: assigneeId },
           { onConflict: "project_id,user_id" },

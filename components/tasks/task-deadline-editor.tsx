@@ -28,10 +28,28 @@ export function TaskDeadlineEditor({ task, role, notify, onRefresh }: {
     if (!supabase) { setError("Database connection is unavailable."); return; }
     const date = deadline ? new Date(deadline) : null;
     if (date && !Number.isFinite(date.getTime())) { setError("Enter a valid deadline."); return; }
+    const localDay = date
+      ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
+      : "";
+    const today = localDateTime(new Date().toISOString()).slice(0, 10);
+    let reminderAt = null;
+    if (date && task.reminder_at) {
+      reminderAt = new Date(date.getTime());
+      if (new Date(task.reminder_at).getHours() === 9) {
+        reminderAt.setHours(9, 0, 0, 0);
+      } else {
+        reminderAt.setTime(reminderAt.getTime() - 60 * 60 * 1000);
+      }
+    }
     setSaving(true);
     setError("");
     try {
-      const result = await supabase.from("tasks").update({ due_at: date?.toISOString() ?? null, updated_at: new Date().toISOString() }).eq("id", task.id).select("id").single();
+      const result = await supabase.from("tasks").update({
+        due_at: date?.toISOString() ?? null,
+        reminder_at: reminderAt?.toISOString() ?? null,
+        my_tasks_bucket: !date ? "later" : localDay <= today ? "today" : "upcoming",
+        updated_at: new Date().toISOString(),
+      }).eq("id", task.id).select("id").single();
       if (result.error) { setError(result.error.message); return; }
       notify(date ? "Task deadline updated" : "Task deadline removed");
       onRefresh();

@@ -199,6 +199,9 @@ CREATE TABLE public.tasks (
     priority                text        NOT NULL DEFAULT 'normal',
     -- due_at is the primary deadline field used by the app (timestamptz)
     due_at                  timestamptz,
+    reminder_at             timestamptz,
+    my_tasks_bucket         text CHECK (my_tasks_bucket IN ('today', 'upcoming', 'later')),
+    my_tasks_position       integer NOT NULL DEFAULT 0,
     -- due_date kept for backward compat
     due_date                date,
     completion_percentage   integer     NOT NULL DEFAULT 0
@@ -840,6 +843,23 @@ DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns
         WHERE table_schema='public' AND table_name='tasks' AND column_name='due_at')
     THEN ALTER TABLE public.tasks ADD COLUMN due_at timestamptz; END IF;
+END $$;
+
+ALTER TABLE public.tasks
+    ADD COLUMN IF NOT EXISTS reminder_at timestamptz,
+    ADD COLUMN IF NOT EXISTS my_tasks_bucket text,
+    ADD COLUMN IF NOT EXISTS my_tasks_position integer NOT NULL DEFAULT 0;
+
+DO $$ BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'tasks_my_tasks_bucket_check'
+          AND conrelid = 'public.tasks'::regclass
+    ) THEN
+        ALTER TABLE public.tasks
+            ADD CONSTRAINT tasks_my_tasks_bucket_check
+            CHECK (my_tasks_bucket IN ('today', 'upcoming', 'later'));
+    END IF;
 END $$;
 
 -- Attempt implicit cast TEXT -> alert_level (belt-and-suspenders)

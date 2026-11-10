@@ -10,6 +10,7 @@ import {
   CalendarDays,
   BarChart3,
   UserRoundCheck,
+  Bot,
 } from "lucide-react";
 import type { NavItem, ProjectStatus, Role, View } from "./types";
 
@@ -41,9 +42,10 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Tasks", icon: ListTodo },
   { label: "My Tasks", icon: UserRoundCheck },
   { label: "Daily Work", icon: CalendarCheck },
+  { label: "Calendar", icon: CalendarDays },
+  { label: "AI Assistant", icon: Bot },
   { label: "Revisions", icon: FileClock },
   { label: "Team", icon: Users, group: true },
-  { label: "Calendar", icon: CalendarDays },
   { label: "Notifications", icon: Bell },
   { label: "Reports", icon: BarChart3 },
   { label: "Settings", icon: Settings },
@@ -57,6 +59,7 @@ export const VISIBLE_VIEWS_BY_ROLE: Record<Role, View[]> = {
     "Projects",
     "Tasks",
     "Daily Work",
+    "AI Assistant",
     "Revisions",
     "Team",
     "Notifications",
@@ -68,6 +71,7 @@ export const VISIBLE_VIEWS_BY_ROLE: Record<Role, View[]> = {
     "Projects",
     "Tasks",
     "Daily Work",
+    "AI Assistant",
     "Revisions",
     "Team",
     "Notifications",
@@ -79,6 +83,7 @@ export const VISIBLE_VIEWS_BY_ROLE: Record<Role, View[]> = {
     "Projects",
     "Tasks",
     "Daily Work",
+    "AI Assistant",
     "Notifications",
   ],
 };

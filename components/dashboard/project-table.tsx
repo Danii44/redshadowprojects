@@ -13,6 +13,7 @@ import type { Project, User } from "@/lib/types";
 import { PROJECT_STATUSES } from "@/lib/constants";
 import { AvatarGroup } from "@/components/ui/avatar";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { getProjectTheme } from "@/lib/utils";
 import {
   dateLabel,
   daysLeft,
@@ -65,6 +66,17 @@ export function ProjectTable({
       );
     return rows;
   }, [projects, query, status, track, sort]);
+  const priorityCount = useMemo(() => {
+    return projects.filter((p) => {
+      const normStatus = (p.status || "").toLowerCase().replaceAll(" ", "_");
+      const isAct = !["delivered", "closed", "cancelled"].includes(normStatus);
+      const prio = (p.priority || "").toLowerCase();
+      const isLate = Boolean(p.deadline) && new Date(p.deadline!).getTime() < now;
+      const isOpenOrInProgress = normStatus === "open" || normStatus === "in_progress";
+      return isAct && (isOpenOrInProgress || prio === "critical" || prio === "high" || isLate);
+    }).length;
+  }, [projects, now]);
+
   const counts = useMemo(() => projectCounts(projects), [projects]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pages);
@@ -88,8 +100,8 @@ export function ProjectTable({
     >
       <div className="studio-panel-heading flex-wrap gap-3">
         <div>
-          <h2>{personal ? "My Projects" : "All Projects"}</h2>
-          <p>{personal ? "Your assigned projects, phases and deadlines." : "Projects, phases and deadlines in this workspace view."}</p>
+          <h2>{personal ? "My Projects" : "Priority Projects"}</h2>
+          <p>{personal ? "Your assigned deliverables and priority tasks." : "Active priority deliverables and timelines across All Projects."}</p>
         </div>
         <div className="studio-table-controls"><select aria-label="Filter project tracking" value={track} onChange={event => { setTrack(event.target.value); setPage(1); }}><option value="all">All tracks</option><option value="fixed">Fixed deadline</option><option value="ongoing">Hourly / Ongoing</option></select><div className="studio-table-search">
           <Search size={16} />
@@ -106,14 +118,44 @@ export function ProjectTable({
       </div>
       <div className="studio-filters" aria-label="Filter projects by status">
         <button
+          aria-pressed={status === "priority"}
+          onClick={() => {
+            setStatus("priority");
+            setTrack("all");
+            setPage(1);
+          }}
+        >
+          Priority <span>{priorityCount}</span>
+        </button>
+        <button
           aria-pressed={status === "all"}
           onClick={() => {
-                    setStatus("all");
-                    setTrack("all");
+            setStatus("all");
+            setTrack("all");
             setPage(1);
           }}
         >
           All <span>{projects.length}</span>
+        </button>
+        <button
+          aria-pressed={status === "active"}
+          onClick={() => {
+            setStatus("active");
+            setTrack("all");
+            setPage(1);
+          }}
+        >
+          Active{" "}
+          <span>
+            {
+              projects.filter(
+                (p) =>
+                  !["delivered", "closed", "cancelled"].includes(
+                    p.status ? p.status.toLowerCase() : "open",
+                  ),
+              ).length
+            }
+          </span>
         </button>
         {PROJECT_STATUSES.map(([key, label]) => (
           <button
@@ -264,10 +306,14 @@ export function ProjectTable({
                   <td className="studio-meta">{start + index + 1}</td>
                   <td>
                     <button
-                      className="studio-project-name"
+                      className="studio-project-name flex items-center gap-2"
                       onClick={() => onSelect(project.id)}
                     >
-                      {project.name}
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: getProjectTheme(project.id).hex }}
+                      />
+                      <span>{project.name}</span>
                     </button>
                     {project.code && (
                       <p className="studio-meta">{project.code}</p>

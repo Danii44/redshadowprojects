@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from "react";
-import { ArrowUpDown, Grid, List, Plus, Search } from "lucide-react";
-import type { Project, ProjectStatus, Role, Team, TeamMember, Task, User } from "@/lib/types";
-import { canEdit, normalizeProjectStatus } from "@/lib/utils";
+import React, { useEffect, useRef, useState } from "react";
+import { ArrowUpDown, Plus, Search, SlidersHorizontal } from "lucide-react";
+import type { Project, Role, Team, TeamMember, Task, User } from "@/lib/types";
+import { canEdit, isProjectLate, normalizeProjectStatus } from "@/lib/utils";
 import { projectDepartmentIds } from "@/lib/team-scope";
 import { supabase } from "@/lib/supabase";
 import { ProjectCreateModal } from "./project-create-modal";
@@ -9,9 +9,12 @@ import {
   ProjectDetailDrawer,
   type ProjectEditFormState,
 } from "./project-detail-drawer";
-import { ProjectGridCard } from "./project-grid-card";
-import { ProjectStatusTabs } from "./project-status-tabs";
-import { ProjectTableRow } from "./project-table-row";
+import { ProjectStatusTabs, type ProjectTabKey } from "./project-status-tabs";
+import {
+  DEFAULT_PROJECT_COLUMNS,
+  ProjectTableRow,
+  type ProjectVisibleColumns,
+} from "./project-table-row";
 
 const DEFAULT_CATEGORIES = [
   "DFM",
@@ -80,13 +83,80 @@ export function ProjectsView({
     | "priority"
     | "code";
 
-  const [statusFilter, setStatusFilter] = useState<
-    ProjectStatus | "active" | "all"
-  >("active");
-  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+  const [statusFilter, setStatusFilter] = useState<ProjectTabKey>("active");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<ProjectSortMode>("status_workflow");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  // Visible column customization settings (defaults to client: false, category: true, initialized from localStorage)
+  const STORAGE_KEY = "rs_project_visible_columns_v3";
+  const [visibleColumns, setVisibleColumns] =
+    useState<ProjectVisibleColumns>(() => {
+      if (typeof window === "undefined") return DEFAULT_PROJECT_COLUMNS;
+      try {
+        const saved = window.localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          return {
+            ...DEFAULT_PROJECT_COLUMNS,
+            ...JSON.parse(saved),
+          };
+        }
+      } catch {
+        // Ignore localStorage access or JSON parse errors
+      }
+      return DEFAULT_PROJECT_COLUMNS;
+    });
+  const [showColumnSettings, setShowColumnSettings] = useState(false);
+  const columnSettingsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showColumnSettings) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        columnSettingsRef.current &&
+        !columnSettingsRef.current.contains(event.target as Node)
+      ) {
+        setShowColumnSettings(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [showColumnSettings]);
+
+  const toggleColumn = (key: keyof ProjectVisibleColumns) => {
+    setVisibleColumns((prev) => {
+      const updated = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+      } catch {
+        // Ignore
+      }
+      return updated;
+    });
+  };
+
+  const resetColumns = () => {
+    setVisibleColumns(DEFAULT_PROJECT_COLUMNS);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_PROJECT_COLUMNS));
+    } catch {
+      // Ignore
+    }
+  };
+
+  const COLUMN_OPTIONS: {
+    key: keyof ProjectVisibleColumns;
+    label: string;
+    desc: string;
+  }[] = [
+    { key: "client", label: "Client Name", desc: "Client username & avatar (Fiverr style)" },
+    { key: "category", label: "Project Category", desc: "Project service / category badge" },
+    { key: "project", label: "Project Name", desc: "Title & project code" },
+    { key: "status", label: "Status", desc: "Current workflow stage" },
+    { key: "deadline", label: "Due Date", desc: "Countdown & deadline alerts" },
+    { key: "team", label: "Team", desc: "Assigned lead & members" },
+    { key: "actions", label: "Actions", desc: "Notes, view & edit controls" },
+  ];
 
   // Modal / Drawer state
   const [activeProject, setActiveProject] = useState<Project | null>(null);
@@ -180,10 +250,23 @@ export function ProjectsView({
   );
 
   const statusCounts = {
+    priority: searchedProjects.filter((p) => {
+      const status = normalizeProjectStatus(p.status);
+      const isAct = !["delivered", "closed", "cancelled"].includes(status);
+      const prio = (p.priority || "").toLowerCase();
+      const isLate = isProjectLate(p.deadline, p.project_type);
+      const isOpenOrInProgress = status === "open" || status === "in_progress";
+      return isAct && (isOpenOrInProgress || prio === "critical" || prio === "high" || isLate);
+    }).length,
     active: searchedProjects.filter(
       (p) =>
-        !["closed", "cancelled"].includes(normalizeProjectStatus(p.status)),
+        !["delivered", "closed", "cancelled"].includes(normalizeProjectStatus(p.status)),
     ).length,
+    late: searchedProjects.filter((p) => {
+      const status = normalizeProjectStatus(p.status);
+      const isAct = !["delivered", "closed", "cancelled"].includes(status);
+      return isAct && isProjectLate(p.deadline, p.project_type);
+    }).length,
     all: searchedProjects.length,
     open: searchedProjects.filter((p) => normalizeProjectStatus(p.status) === "open")
       .length,
@@ -210,11 +293,21 @@ export function ProjectsView({
     ).length,
   };
 
-  const filteredProjects = searchedProjects.filter(project => {
+  const filteredProjects = searchedProjects.filter((project) => {
     const status = normalizeProjectStatus(project.status);
-    return statusFilter === "all" || (statusFilter === "active"
-      ? !["closed", "cancelled"].includes(status)
-      : status === statusFilter);
+    const isAct = !["delivered", "closed", "cancelled"].includes(status);
+    if (statusFilter === "all") return true;
+    if (statusFilter === "active") return isAct;
+    if (statusFilter === "priority") {
+      const prio = (project.priority || "").toLowerCase();
+      const isLate = isProjectLate(project.deadline, project.project_type);
+      const isOpenOrInProgress = status === "open" || status === "in_progress";
+      return isAct && (isOpenOrInProgress || prio === "critical" || prio === "high" || isLate);
+    }
+    if (statusFilter === "late") {
+      return isAct && isProjectLate(project.deadline, project.project_type);
+    }
+    return status === statusFilter;
   });
 
   const sortedProjects = [...filteredProjects].sort((a, b) => {
@@ -593,108 +686,136 @@ export function ProjectsView({
 
   return (
     <div className="space-y-6">
-      {/* Header & Main Controls */}
+      {/* Fiverr Style Header & Main Controls */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-red">
-            Engineering Portfolio
-          </p>
-          <h1 className="mt-0.5 text-2xl sm:text-3xl font-semibold text-foreground">
-            Projects
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+            Manage Orders
           </h1>
-          <p className="mt-0.5 text-xs font-semibold text-muted-foreground">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {canEdit(role)
-              ? `Showing ${sortedProjects.length} of ${projects.length} workspace projects`
-              : `Showing ${sortedProjects.length} of ${projects.length} assigned projects`}
+              ? `Showing ${sortedProjects.length} of ${projects.length} workspace orders`
+              : `Showing ${sortedProjects.length} of ${projects.length} assigned orders`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           {/* Search */}
-          <div className="relative flex-1 sm:w-56 sm:flex-none">
+          <div className="relative flex-1 sm:w-64 sm:flex-none">
             <Search
               size={14}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
             />
             <input
               type="text"
-              aria-label="Search projects by code, name, client, leader, category or member"
-              placeholder="Search code, name, client..."
+              aria-label="Search orders"
+              placeholder="Search orders…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-10 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-xs font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
+              className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-3 text-xs text-foreground outline-none focus:border-[#7C6AF2] focus:ring-2 focus:ring-[#7C6AF2]/20"
             />
           </div>
 
           {/* Sort Control */}
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 h-10 text-xs font-semibold text-foreground shadow-2xs">
-            <ArrowUpDown size={14} className="text-muted-foreground shrink-0" />
+          <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 h-9 text-xs text-foreground shadow-2xs">
+            <ArrowUpDown size={13} className="text-muted-foreground shrink-0" />
             <select
-              aria-label="Sort projects"
+              aria-label="Sort orders"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as ProjectSortMode)}
-              className="bg-transparent text-xs font-semibold text-foreground outline-none cursor-pointer"
+              className="bg-transparent text-xs text-foreground outline-none cursor-pointer"
             >
-              <option value="status_workflow">
-                Status Workflow (Open → Closed)
-              </option>
-              {canEdit(role) && (
-                <>
-                  <option value="deadline_asc">Due Date (Soonest First)</option>
-                  <option value="deadline_desc">
-                    Due Date (Furthest First)
-                  </option>
-                </>
-              )}
+              <option value="status_workflow">Status Workflow</option>
+              <option value="deadline_asc">Due Date (Soonest)</option>
+              <option value="deadline_desc">Due Date (Furthest)</option>
+              <option value="priority">Priority</option>
               <option value="name_asc">Name (A → Z)</option>
-              <option value="name_desc">Name (Z → A)</option>
-              <option value="priority">Priority (Highest First)</option>
-              <option value="code">Project Code</option>
             </select>
           </div>
 
-          {/* List/Grid View Mode */}
-          <div className="flex items-center rounded-xl border border-border bg-card p-1 shadow-2xs">
+          {/* Column Customization Dropdown */}
+          <div className="relative" ref={columnSettingsRef}>
             <button
-              aria-label="Project list view"
-              aria-pressed={viewMode === "list"}
-              onClick={() => setViewMode("list")}
-              className={`rounded-lg p-1.5 transition cursor-pointer ${
-                viewMode === "list"
-                  ? "bg-strong text-on-strong"
-                  : "text-muted-foreground hover:text-foreground"
+              type="button"
+              aria-label="Customize visible columns"
+              aria-expanded={showColumnSettings}
+              onClick={() => setShowColumnSettings((prev) => !prev)}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 h-9 text-xs font-medium transition cursor-pointer ${
+                showColumnSettings
+                  ? "bg-muted text-foreground border-[#7C6AF2] ring-2 ring-[#7C6AF2]/20"
+                  : "bg-card border-border text-foreground hover:bg-subtle"
               }`}
+              title="Configure which columns are shown"
             >
-              <List size={16} />
+              <SlidersHorizontal size={13} className="text-muted-foreground shrink-0" />
+              <span>Columns</span>
+              {!visibleColumns.client && (
+                <span className="h-1.5 w-1.5 rounded-full bg-[#7C6AF2]" />
+              )}
             </button>
-            <button
-              aria-label="Project grid view"
-              aria-pressed={viewMode === "grid"}
-              onClick={() => setViewMode("grid")}
-              className={`rounded-lg p-1.5 transition cursor-pointer ${
-                viewMode === "grid"
-                  ? "bg-strong text-on-strong"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Grid size={16} />
-            </button>
+
+            {showColumnSettings && (
+              <div className="absolute right-0 top-full mt-2 w-64 z-50 rounded-xl border border-border bg-card p-3 shadow-xl animate-in fade-in-50 zoom-in-95 duration-100">
+                <div className="flex items-center justify-between pb-2 mb-2 border-b border-border">
+                  <span className="text-xs font-semibold text-foreground">Table Columns</span>
+                  <button
+                    type="button"
+                    onClick={resetColumns}
+                    className="text-[11px] font-medium text-muted-foreground hover:text-[#7C6AF2] transition cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                </div>
+                <p className="text-[11px] text-muted-foreground mb-2">
+                  Check or uncheck the items to show or hide in each row:
+                </p>
+                <div className="space-y-1">
+                  {COLUMN_OPTIONS.map((col) => (
+                    <label
+                      key={col.key}
+                      className="flex items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-subtle cursor-pointer transition select-none"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={visibleColumns[col.key]}
+                        onChange={() => toggleColumn(col.key)}
+                        className="mt-0.5 rounded border-border text-[#7C6AF2] focus:ring-[#7C6AF2]"
+                      />
+                      <div className="flex flex-col">
+                        <span className="text-xs font-medium text-foreground">{col.label}</span>
+                        <span className="text-[10px] text-muted-foreground">{col.desc}</span>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+                <div className="mt-3 pt-2 border-t border-border flex items-center justify-between">
+                  <span className="text-[10px] text-muted-foreground">Auto-saved to device</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowColumnSettings(false)}
+                    className="rounded bg-[#7C6AF2] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#6855E0] transition cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* New Project Button */}
           {canEdit(role) && (
             <button
               onClick={handleOpenCreateModal}
-              className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-on-strong shadow-xs hover:bg-red-strong transition cursor-pointer"
+              className="flex items-center gap-1.5 rounded-lg bg-[#7C6AF2] px-3.5 h-9 text-xs font-semibold text-white shadow-xs hover:bg-[#6855E0] transition cursor-pointer"
             >
-              <Plus size={16} />
-              New Project
+              <Plus size={15} />
+              New Order
             </button>
           )}
           {(searchQuery || statusFilter !== "active" || sortBy !== "status_workflow") && (
             <button
               type="button"
-              className="studio-button"
+              className="studio-button text-xs h-9"
               onClick={() => {
                 setSearchQuery("");
                 setStatusFilter("active");
@@ -702,103 +823,98 @@ export function ProjectsView({
                 setSelectedIds(new Set());
               }}
             >
-              Clear filters
+              Reset
             </button>
           )}
         </div>
       </div>
 
+      {/* Fiverr Style Filter Pills */}
       <ProjectStatusTabs
         statusCounts={statusCounts}
         statusFilter={statusFilter}
         onChange={setStatusFilter}
       />
 
-      {/* LIST VIEW */}
-      {viewMode === "list" && (
-        <div className="studio-project-table overflow-hidden rounded-2xl border border-border bg-card shadow-2xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-border bg-subtle text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <tr>
-                  {canEdit(role) && (
-                    <th className="py-3.5 pl-4 pr-2 w-10">
-                      <input
-                        type="checkbox"
-                        aria-label="Select all visible projects"
-                        checked={
-                          sortedProjects.length > 0 &&
-                          selectedIds.size === sortedProjects.length
-                        }
-                        onChange={toggleSelectAll}
-                        className="rounded border-border text-red focus:ring-red"
-                      />
-                    </th>
-                  )}
-                  <th
-                    className={`py-3.5 ${canEdit(role) ? "px-3" : "pl-4 pr-3"}`}
-                  >
-                    Project
-                  </th>
-                  <th className="py-3.5 px-3">Status</th>
-                  <th className="py-3.5 px-3">Phase</th>
-                  <th className="py-3.5 px-3">Leader</th>
-                  <th className="py-3.5 px-3">Team</th>
-                  {canEdit(role) && <th className="py-3.5 px-3">Deadline</th>}
-                  <th className="py-3.5 pr-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="project-list-body divide-y divide-border font-semibold text-foreground">
-                {sortedProjects.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={canEdit(role) ? 8 : 6}
-                      className="py-12 text-center text-muted-foreground"
-                    >
-                      No projects found matching criteria.
-                    </td>
-                  </tr>
-                ) : (
-                  sortedProjects.map((p) => (
-                    <ProjectTableRow
-                      key={p.id}
-                      project={p}
-                      people={people}
-                      selected={selectedIds.has(p.id)}
-                      canEditProject={canEdit(role)}
-                      onOpenDetail={handleOpenDetail}
-                      onToggleSelect={toggleSelectOne}
-                      onQuickUpdate={updateProjectQuickly}
+      {/* FIVERR STYLE LIST VIEW (NO BOX/GRID) */}
+      <div className="studio-project-table overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-border bg-subtle text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <tr>
+                {canEdit(role) && (
+                  <th className="py-3.5 pl-4 pr-2 w-10">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all visible projects"
+                      checked={
+                        sortedProjects.length > 0 &&
+                        selectedIds.size === sortedProjects.length
+                      }
+                      onChange={toggleSelectAll}
+                      className="rounded border-border text-[#7C6AF2] focus:ring-[#7C6AF2]"
                     />
-                  ))
+                  </th>
                 )}
-              </tbody>
-            </table>
-          </div>
+                {visibleColumns.client && (
+                  <th className={`py-3.5 ${!canEdit(role) ? "pl-4 pr-3" : "px-3"}`}>
+                    CLIENT NAME
+                  </th>
+                )}
+                {visibleColumns.category && (
+                  <th className={`py-3.5 ${!canEdit(role) && !visibleColumns.client ? "pl-4 pr-3" : "px-3"}`}>
+                    PROJECT CATEGORY
+                  </th>
+                )}
+                {visibleColumns.project && (
+                  <th className={`py-3.5 ${!canEdit(role) && !visibleColumns.client && !visibleColumns.category ? "pl-4 pr-3" : "px-3"}`}>
+                    PROJECT NAME
+                  </th>
+                )}
+                {visibleColumns.status && <th className="py-3.5 px-3">STATUS</th>}
+                {visibleColumns.deadline && <th className="py-3.5 px-3">DUE DATE</th>}
+                {visibleColumns.team && <th className="py-3.5 px-3">TEAM</th>}
+                {visibleColumns.actions && <th className="py-3.5 pr-4 text-right">ACTIONS</th>}
+              </tr>
+            </thead>
+            <tbody className="project-list-body divide-y divide-border font-medium text-foreground">
+              {sortedProjects.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={
+                      (canEdit(role) ? 1 : 0) +
+                      (visibleColumns.client ? 1 : 0) +
+                      (visibleColumns.category ? 1 : 0) +
+                      (visibleColumns.project ? 1 : 0) +
+                      (visibleColumns.status ? 1 : 0) +
+                      (visibleColumns.deadline ? 1 : 0) +
+                      (visibleColumns.team ? 1 : 0) +
+                      (visibleColumns.actions ? 1 : 0) || 1
+                    }
+                    className="py-12 text-center text-muted-foreground"
+                  >
+                    No orders found matching criteria.
+                  </td>
+                </tr>
+              ) : (
+                sortedProjects.map((p) => (
+                  <ProjectTableRow
+                    key={p.id}
+                    project={p}
+                    people={people}
+                    selected={selectedIds.has(p.id)}
+                    canEditProject={canEdit(role)}
+                    visibleColumns={visibleColumns}
+                    onOpenDetail={handleOpenDetail}
+                    onToggleSelect={toggleSelectOne}
+                    onQuickUpdate={updateProjectQuickly}
+                  />
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
-      )}
-
-      {/* GRID VIEW */}
-      {viewMode === "grid" && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {sortedProjects.length === 0 && (
-            <div className="col-span-full rounded-2xl border border-dashed border-border bg-card p-12 text-center">
-              <h2 className="text-base font-semibold">No projects found</h2>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Try another search or change your status filter.
-              </p>
-            </div>
-          )}
-          {sortedProjects.map((p) => (
-            <ProjectGridCard
-              key={p.id}
-              project={p}
-              canEditProject={canEdit(role)}
-              onOpenDetail={handleOpenDetail}
-            />
-          ))}
-        </div>
-      )}
+      </div>
 
       <ProjectCreateModal
         open={creating}

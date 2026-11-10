@@ -1,6 +1,5 @@
 import type { LucideIcon } from "lucide-react";
 import * as m from "motion/react-m";
-import { useReducedMotion } from "motion/react";
 
 export function MetricCard({
   label,
@@ -17,7 +16,6 @@ export function MetricCard({
   tone?: string;
   onClick?: () => void;
 }) {
-  const reduced = useReducedMotion();
   const content = (
     <>
       <div className="studio-metric-top">
@@ -32,9 +30,9 @@ export function MetricCard({
   );
   return (
     <m.div
-      initial={reduced ? false : { opacity: 0, transform: "translateY(6px)" }}
+      initial={false}
       animate={{ opacity: 1, transform: "translateY(0)" }}
-      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
       className="studio-metric"
     >
       {onClick ? (

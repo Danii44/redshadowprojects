@@ -77,11 +77,30 @@ export function filterProjects(
   status: string,
 ) {
   return projects.filter(
-    (project) =>
-      (status === "all" || normalizeProjectStatus(project.status) === status) &&
-      `${project.name} ${project.code} ${project.client ?? ""}`
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+    (project) => {
+      const normStatus = normalizeProjectStatus(project.status);
+      const isAct = isActiveProject(project);
+      const matchesStatus =
+        status === "all"
+          ? true
+          : status === "priority"
+            ? isAct &&
+              (["open", "in_progress"].includes(normStatus) ||
+                ["critical", "high"].includes(
+                  (project.priority || "").toLowerCase(),
+                ) ||
+                (Boolean(project.deadline) &&
+                  new Date(project.deadline!).getTime() < Date.now()))
+            : status === "active"
+              ? isAct
+              : normStatus === status;
+      return (
+        matchesStatus &&
+        `${project.name} ${project.code} ${project.client ?? ""}`
+          .toLowerCase()
+          .includes(query.trim().toLowerCase())
+      );
+    },
   );
 }
 export function attentionProjects(projects: Project[], now: number) {
