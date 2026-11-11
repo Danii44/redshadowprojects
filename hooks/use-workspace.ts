@@ -5,7 +5,6 @@ import { supabase } from "@/lib/supabase";
 import { sendBrowserNotification } from "@/lib/notifications";
 import { loadWorkspaceRows } from "@/lib/workspace-data";
 import { accessibleTeamDirectory } from "@/lib/team-scope";
-import { isTauri } from "@tauri-apps/api/core";
 
 type ProjectMemberRow = { user_id: string };
 type ProjectPhaseRow = { state?: string; name?: string; position: number };
@@ -458,10 +457,10 @@ export function useWorkspace() {
               updated.project_members?.some(
                 (member) => member.user_id === profileIdRef.current,
               );
-            if (isTauri() && changed && memberCanSee) {
+            if (changed && memberCanSee) {
               sendBrowserNotification("Project updated", {
                 body: `${updated.name}${updated.deadline !== previous.deadline ? " deadline changed" : " details changed"}.`,
-                tag: `project-update-${updated.id}-${updated.updated_at ?? Date.now()}`,
+                tag: `project-update-${updated.id}-${updated.updated_at ?? updated.status ?? "update"}`,
               });
             }
           }
@@ -475,7 +474,6 @@ export function useWorkspace() {
           const task = payload.new as TaskRowData;
           taskDeadlineRef.current.set(String(task.id), task.due_at);
           if (
-            isTauri() &&
             roleRef.current !== "Team Member" &&
             !task.assignee_id
           ) {
@@ -499,14 +497,13 @@ export function useWorkspace() {
             roleRef.current !== "Team Member" ||
             updated.assignee_id === profileIdRef.current;
           if (
-            isTauri() &&
             memberCanSee &&
             previousDeadline !== undefined &&
             previousDeadline !== updated.due_at
           ) {
             sendBrowserNotification("Task deadline changed", {
               body: `${updated.title}: ${updated.due_at ? new Date(updated.due_at).toLocaleString() : "deadline removed"}.`,
-              tag: `task-deadline-${updated.id}-${updated.updated_at ?? Date.now()}`,
+              tag: `task-deadline-${updated.id}-${updated.due_at ?? "removed"}`,
             });
           }
           scheduleRefresh();
@@ -600,12 +597,19 @@ export function useWorkspace() {
     };
   }, [profileId, scheduleRefresh]);
 
-  useEffect(() => {
-    if (!isTauri() || !ready || !profileId) return;
+  const initialOverdueCheckRef = useRef(true);
 
-    const checkOverdueTasks = () => {
+  useEffect(() => {
+    if (!ready || !profileId) return;
+
+    const checkOverdueTasks = (isFirstRun = false) => {
       const now = Date.now();
       for (const task of tasks) {
+        // Only alert on tasks assigned to the current user
+        if (roleRef.current === "Team Member" && task.assignee_id !== profileId) {
+          continue;
+        }
+
         if (
           !task.due_at ||
           new Date(task.due_at).getTime() >= now ||
@@ -617,6 +621,10 @@ export function useWorkspace() {
         const notificationKey = `${profileId}:${task.id}:${task.due_at}`;
         if (overdueNotifIdsRef.current.has(notificationKey)) continue;
         overdueNotifIdsRef.current.add(notificationKey);
+
+        // On initial mount, seed existing overdue tasks without blasting popups/sounds
+        if (isFirstRun) continue;
+
         sendBrowserNotification("Task overdue", {
           body: task.title,
           tag: `task-overdue-${task.id}`,
@@ -624,8 +632,14 @@ export function useWorkspace() {
       }
     };
 
-    checkOverdueTasks();
-    const timer = window.setInterval(checkOverdueTasks, 60_000);
+    if (initialOverdueCheckRef.current) {
+      checkOverdueTasks(true);
+      initialOverdueCheckRef.current = false;
+    } else {
+      checkOverdueTasks(false);
+    }
+
+    const timer = window.setInterval(() => checkOverdueTasks(false), 60_000);
     return () => window.clearInterval(timer);
   }, [profileId, ready, tasks]);
 

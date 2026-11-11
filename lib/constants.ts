@@ -38,6 +38,7 @@ export const LEGACY_PROJECT_STATUSES: Record<string, ProjectStatus> = {
 /** Sidebar navigation items */
 export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", icon: LayoutDashboard },
+  { label: "My Work", icon: UserRoundCheck },
   { label: "Projects", icon: Command },
   { label: "Tasks", icon: ListTodo },
   { label: "My Tasks", icon: UserRoundCheck },
@@ -78,13 +79,17 @@ export const VISIBLE_VIEWS_BY_ROLE: Record<Role, View[]> = {
     "Settings",
   ],
   "Team Member": [
-    "My Tasks", "Calendar", "Reports",
     "Dashboard",
+    "My Work",
     "Projects",
-    "Tasks",
-    "Daily Work",
+    "Calendar",
+    "Revisions",
     "AI Assistant",
     "Notifications",
+    "Reports",
+    "My Tasks",
+    "Daily Work",
+    "Tasks",
   ],
 };
 

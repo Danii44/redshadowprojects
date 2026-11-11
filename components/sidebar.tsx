@@ -104,31 +104,37 @@ export function Sidebar({
 
   const visibleNavItems = nav.filter(n => visibleViewsByRole[role]?.includes(n.label));
   const primaryLabels: View[] = role === "Team Member"
-    ? ["Dashboard", "My Tasks", "Projects", "Daily Work", "Calendar"]
-    : ["Dashboard", "Projects", "Tasks", "My Tasks", "Calendar", "Team"];
+    ? ["Dashboard", "My Work", "Projects", "Calendar", "Revisions"]
+    : ["Dashboard", "Projects", "Tasks", "Revisions", "My Tasks", "Calendar", "Team"];
   const primaryNav = visibleNavItems.filter(n => primaryLabels.includes(n.label));
   const secondaryNav = visibleNavItems.filter(n => !primaryLabels.includes(n.label) && n.label !== "Notifications");
-  const renderNavItem = (n: (typeof nav)[number]) => (
-    <button key={n.label} aria-current={view === n.label ? "page" : undefined}
-      title={collapsed ? n.label : undefined}
-      onClick={() => { setView(n.label); setMenuOpen(false); }}
-      className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition cursor-pointer ${
-        collapsed ? "lg:justify-center lg:px-2" : ""
-      } ${view === n.label ? "studio-nav-active" : "text-secondary-foreground hover:bg-card hover:text-foreground"}`}>
-      <span className={view === n.label ? "text-[#7C6AF2]" : "text-muted-foreground"}><n.icon size={18}/></span>
-      <span className={collapsed ? "lg:hidden" : ""}>{n.label}</span>
-      {n.label === "My Tasks" && myTaskCount > 0 && (
-        <span
-          className={`ml-auto rounded-md bg-muted px-1.5 py-0.5 text-xs ${
-            collapsed ? "lg:hidden" : ""
-          }`}
-          aria-label={`${myTaskCount} active assignments`}
-        >
-          {myTaskCount}
-        </span>
-      )}
-    </button>
-  );
+  const renderNavItem = (n: (typeof nav)[number]) => {
+    const isActive =
+      view === n.label ||
+      (role === "Team Member" && n.label === "My Work" && ["My Tasks", "Daily Work", "Tasks"].includes(view));
+
+    return (
+      <button key={n.label} aria-current={isActive ? "page" : undefined}
+        title={collapsed ? n.label : undefined}
+        onClick={() => { setView(n.label); setMenuOpen(false); }}
+        className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition cursor-pointer ${
+          collapsed ? "lg:justify-center lg:px-2" : ""
+        } ${isActive ? "studio-nav-active" : "text-secondary-foreground hover:bg-card hover:text-foreground"}`}>
+        <span className={isActive ? "text-primary" : "text-muted-foreground"}><n.icon size={18}/></span>
+        <span className={collapsed ? "lg:hidden" : ""}>{n.label}</span>
+        {(n.label === "My Work" || n.label === "My Tasks") && myTaskCount > 0 && (
+          <span
+            className={`ml-auto rounded-md bg-muted px-1.5 py-0.5 text-xs ${
+              collapsed ? "lg:hidden" : ""
+            }`}
+            aria-label={`${myTaskCount} active assignments`}
+          >
+            {myTaskCount}
+          </span>
+        )}
+      </button>
+    );
+  };
 
   return (
     <aside

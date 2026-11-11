@@ -4,8 +4,8 @@
 CREATE OR REPLACE FUNCTION public.auto_advance_status_on_task_assign()
 RETURNS trigger AS $$
 BEGIN
-    -- If a task has an assignee and is currently 'open', advance it to 'in_progress'
-    IF NEW.assignee_id IS NOT NULL AND NEW.status = 'open' THEN
+    -- If a task has an assignee and is currently 'open' (case-insensitive), advance it to 'in_progress'
+    IF NEW.assignee_id IS NOT NULL AND lower(COALESCE(NEW.status, 'open')) = 'open' THEN
         NEW.status := 'in_progress';
     END IF;
 
@@ -15,7 +15,7 @@ BEGIN
         SET status = 'in_progress',
             updated_at = now()
         WHERE id = NEW.project_id
-          AND status = 'open';
+          AND lower(COALESCE(status, 'open')) = 'open';
     END IF;
 
     RETURN NEW;

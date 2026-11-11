@@ -1,4 +1,4 @@
-import { Bell, Menu as MenuIcon, Bot, Command as CommandIcon } from "lucide-react";
+import { Bell, Menu as MenuIcon, Bot, Command as CommandIcon, FileClock } from "lucide-react";
 import type {
   Notification,
   Role,
@@ -9,6 +9,7 @@ import type {
 } from "@/lib/types";
 import { GlobalSearch } from "@/components/global-search";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { normalizeProjectStatus } from "@/lib/utils";
 
 interface HeaderProps {
   role: Role;
@@ -46,6 +47,10 @@ export function Header({
   const unread = notifications.filter(
     (notification) => !notification.read_at,
   ).length;
+
+  const revisionCount = projects.filter(
+    (project) => normalizeProjectStatus(project.status) === "revisions",
+  ).length;
   return (
     <header className="workspace-toolbar studio-toolbar">
       <button
@@ -80,6 +85,25 @@ export function Header({
         )}
       </div>
       <div className="studio-toolbar-actions">
+        <button
+          className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+            view === "Revisions"
+              ? "border-[#7C6AF2] bg-[#7C6AF2]/15 text-[#7C6AF2]"
+              : "border-border bg-card text-secondary-foreground hover:border-[#7C6AF2]/50 hover:text-foreground"
+          }`}
+          aria-label="Open Revisions"
+          title="Client Revisions"
+          onClick={() => setView("Revisions")}
+        >
+          <FileClock size={14} className={view === "Revisions" ? "text-[#7C6AF2]" : "text-purple"} />
+          <span className="hidden sm:inline">Revisions</span>
+          {revisionCount > 0 && (
+            <span className="rounded-full bg-purple-soft px-1.5 py-0.2 text-[10px] font-bold text-purple">
+              {revisionCount}
+            </span>
+          )}
+        </button>
+
         {onToggleAi && (
           <button
             className="studio-icon-button relative hover:bg-[#7c6af2]/10"

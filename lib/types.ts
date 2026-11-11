@@ -7,6 +7,7 @@ export type View =
   | "Projects"
   | "Tasks"
   | "My Tasks"
+  | "My Work"
   | "Calendar"
   | "Reports"
   | "Daily Work"

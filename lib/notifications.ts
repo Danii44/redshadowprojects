@@ -1,7 +1,5 @@
-import { isTauri } from "@tauri-apps/api/core";
-
 /**
- * Helper utilities for browser and Windows desktop notifications.
+ * Helper utilities for browser notifications.
  */
 
 export type NotifPermissionResult =
@@ -12,7 +10,6 @@ export type NotifPermissionResult =
 /** True when the page can use the Notifications API (HTTPS or localhost). */
 export function canUseNotifications(): boolean {
   if (typeof window === "undefined") return false;
-  if (isTauri()) return true;
   if (!("Notification" in window)) return false;
   // Notifications require a secure context (https / localhost)
   if (!window.isSecureContext) return false;
@@ -20,9 +17,6 @@ export function canUseNotifications(): boolean {
 }
 
 export function getNotificationPermission(): NotifPermissionResult {
-  if (typeof window !== "undefined" && isTauri()) {
-    return "Notification" in window ? Notification.permission : "default";
-  }
   if (typeof window === "undefined" || !("Notification" in window)) {
     return "unsupported";
   }
@@ -35,19 +29,6 @@ export function getNotificationPermission(): NotifPermissionResult {
  * Do NOT call this on page load — browsers will ignore or auto-deny it.
  */
 export async function requestBrowserNotificationPermission(): Promise<NotifPermissionResult> {
-  if (typeof window !== "undefined" && isTauri()) {
-    if (!("Notification" in window)) return "unsupported";
-    if (Notification.permission === "granted" || Notification.permission === "denied") {
-      return Notification.permission;
-    }
-    try {
-      const { requestPermission } = await import("@tauri-apps/plugin-notification");
-      return await requestPermission();
-    } catch (error) {
-      console.error("Failed to request Windows notification permission:", error);
-      return "denied";
-    }
-  }
   if (typeof window === "undefined" || !("Notification" in window)) {
     return "unsupported";
   }
@@ -88,8 +69,49 @@ export async function requestBrowserNotificationPermission(): Promise<NotifPermi
   }
 }
 
+const RECENT_NOTIFICATIONS_KEY = "rs_recent_notifications";
+const DEDUPE_WINDOW_MS = 60 * 60 * 1000; // 1 hour cooldown per tag/signature
+let lastAudioSoundTime = 0;
+
+function isNotificationRecentlySent(key: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.sessionStorage.getItem(RECENT_NOTIFICATIONS_KEY);
+    if (!raw) return false;
+    const records: Record<string, number> = JSON.parse(raw);
+    const lastSent = records[key];
+    if (lastSent && Date.now() - lastSent < DEDUPE_WINDOW_MS) {
+      return true;
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return false;
+}
+
+function markNotificationSent(key: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.sessionStorage.getItem(RECENT_NOTIFICATIONS_KEY);
+    const records: Record<string, number> = raw ? JSON.parse(raw) : {};
+    records[key] = Date.now();
+    // Prune entries older than 24 hours
+    const now = Date.now();
+    for (const [k, time] of Object.entries(records)) {
+      if (now - time > 24 * 60 * 60 * 1000) delete records[k];
+    }
+    window.sessionStorage.setItem(RECENT_NOTIFICATIONS_KEY, JSON.stringify(records));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
 function playNotificationSound() {
   if (typeof window === "undefined") return;
+
+  const now = Date.now();
+  if (now - lastAudioSoundTime < 3000) return;
+  lastAudioSoundTime = now;
 
   try {
     const AudioCtor = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -126,22 +148,6 @@ export function sendBrowserNotification(
     url?: string;
   },
 ) {
-  if (typeof window !== "undefined" && isTauri()) {
-    void import("@tauri-apps/plugin-notification")
-      .then(async ({ isPermissionGranted, sendNotification }) => {
-        if (!(await isPermissionGranted())) return;
-        sendNotification({
-          title,
-          body: options?.body,
-          icon: options?.icon || "/logo.webp",
-        });
-      })
-      .catch((error: unknown) => {
-        console.error("Could not send Windows notification:", error);
-      });
-    return null;
-  }
-
   if (typeof window === "undefined" || !("Notification" in window)) {
     return null;
   }
@@ -150,11 +156,18 @@ export function sendBrowserNotification(
     return null;
   }
 
+  const dedupeKey = options?.tag || `${title}:${options?.body ?? ""}`;
+  if (isNotificationRecentlySent(dedupeKey)) {
+    // Already delivered recently; suppress duplicate popup and chime
+    return null;
+  }
+  markNotificationSent(dedupeKey);
+
   try {
     const notification = new Notification(title, {
       body: options?.body,
       icon: options?.icon || "/favicon.svg",
-      tag: options?.tag || `notif-${Date.now()}`,
+      tag: dedupeKey,
       requireInteraction: false,
     });
 

@@ -63,6 +63,51 @@ export function AIAssistantView({
     scrollToBottom();
   }, [messages, loading]);
 
+  // Proactive role-specific daily briefing on open/mount
+  useEffect(() => {
+    let mounted = true;
+    const fetchBriefing = async () => {
+      try {
+        if (!supabase) return;
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        if (!token) return;
+
+        const res = await fetch("/api/ai/chat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            messages: [{ role: "user", content: "briefing" }],
+          }),
+        });
+
+        if (!res.ok) return;
+        const data = (await res.json()) as { text?: string; proposedAction?: ProposedAction | null };
+        if (mounted && data.text) {
+          setMessages([
+            {
+              id: "daily-briefing",
+              role: "assistant",
+              content: data.text,
+              proposedAction: data.proposedAction || null,
+              timestamp: Date.now(),
+            },
+          ]);
+        }
+      } catch {
+        // Fallback to initial greeting
+      }
+    };
+
+    fetchBriefing();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const handleSend = useCallback(
     async (textToSend?: string) => {
       const text = (textToSend || input).trim();

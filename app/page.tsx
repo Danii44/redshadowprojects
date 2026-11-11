@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sidebar } from "@/components/sidebar";
 import { Header } from "@/components/header";
@@ -12,6 +12,7 @@ import { Dashboard } from "@/components/views/dashboard";
 import { ProjectsView } from "@/components/views/projects-view";
 import { DailyWorkView } from "@/components/views/daily-work-view";
 import { TasksView } from "@/components/views/tasks-view";
+import { PersonalTasksView } from "@/components/views/personal-tasks-view";
 import { TaskSidePanel } from "@/components/tasks/task-side-panel";
 import { RevisionsView } from "@/components/views/revisions-view";
 import { NotificationsView } from "@/components/views/notifications-view";
@@ -148,6 +149,17 @@ export default function Home() {
     setDrawerTaskId(String(task.id));
   };
   const ownTasks = tasks.filter((task) => task.assignee_id === profileId);
+
+  const memberAssignedProjects = useMemo(() => {
+    if (role !== "Team Member") return teamScope.projects;
+    return projects.filter(
+      (p) =>
+        p.leader_id === profileId ||
+        (p.project_members ?? []).some((m) => m.user_id === profileId) ||
+        (p.members ?? []).some((m) => m.user_id === profileId) ||
+        ownTasks.some((t) => t.project_id === p.id),
+    );
+  }, [role, projects, teamScope.projects, profileId, ownTasks]);
 
   const updateTaskStatus = async (id: string | number, nextState: string) => {
     const current = tasks.find((task) => task.id === id);
@@ -388,7 +400,7 @@ export default function Home() {
           tabIndex={-1}
           className="workspace-content mx-auto max-w-[1600px] p-4 pb-10 sm:p-6 lg:px-7 lg:py-7"
         >
-          {!["Settings", "Team", "Notifications", "Tasks", "My Tasks"].includes(view) && (
+          {!["Settings", "Team", "Notifications", "Tasks", "My Tasks", "My Work"].includes(view) && (
             <section className="mb-4 flex flex-wrap items-center justify-between gap-3" aria-label="Team workspace filter">
               <div className="min-w-0">
                 <label htmlFor="workspace-team" className="text-sm font-semibold text-foreground">Department team</label>
@@ -412,7 +424,7 @@ export default function Home() {
                 onTaskQueue={focus => { navigateToView(role === "Team Member" ? "My Tasks" : "Tasks"); setTaskFocus(focus); }}
                 onOpenTask={openTask}
                 role={role}
-                projects={teamScope.projects}
+                projects={memberAssignedProjects}
                 tasks={teamScope.tasks}
                 people={teamScope.people}
                 onCreateProject={() => {
@@ -434,10 +446,10 @@ export default function Home() {
 
             {view === "Projects" && (
               <ProjectsView
-                projects={teamScope.projects}
+                projects={memberAssignedProjects}
                 teams={teams}
                 teamMembers={teamMembers}
-                tasks={tasks}
+                tasks={role === "Team Member" ? ownTasks : tasks}
                 role={role}
                 people={teamScope.people}
                 profileId={profileId}
@@ -450,12 +462,41 @@ export default function Home() {
               />
             )}
 
-            {view === "Daily Work" && (
+            {role === "Team Member" && (view === "My Work" || view === "My Tasks" || view === "Daily Work" || view === "Tasks") ? (
+              <PersonalTasksView
+                tasks={ownTasks}
+                teamTasks={teamScope.tasks}
+                projects={memberAssignedProjects}
+                people={dashboardTeamPeople}
+                profileId={profileId}
+                userName={userName}
+                role={role}
+                notify={notify}
+                onRefresh={onRefresh}
+                onOpenTask={openTask}
+                updateTask={updateTaskStatus}
+                onSubmitProjectTask={async (task) => {
+                  if (!supabase) return notify("Database connection is unavailable.");
+                  const { error } = await updateTaskWithFallback(supabase, task.id, {
+                    status: "in_review",
+                    submitted_at: new Date().toISOString(),
+                    updated_at: new Date().toISOString(),
+                  });
+                  if (error) return notify(`Could not submit task: ${error.message}`);
+                  notify("Task submitted for leader review!");
+                  onRefresh?.();
+                }}
+                initialFocus={taskFocus}
+                initialTab={view === "Daily Work" ? "today" : view === "Tasks" ? "team" : "today"}
+              />
+            ) : null}
+
+            {role !== "Team Member" && view === "Daily Work" && (
               <DailyWorkView
                 onOpenTask={openTask}
                 tasks={teamScope.tasks}
-                projects={projects}
-                people={people}
+                projects={memberAssignedProjects}
+                people={dashboardTeamPeople}
                 profileId={profileId}
                 userName={userName}
                 role={role}
@@ -464,21 +505,21 @@ export default function Home() {
               />
             )}
 
-            {(view === "Tasks" || view === "My Tasks") && (
+            {role !== "Team Member" && (view === "Tasks" || view === "My Tasks" || view === "My Work") && (
               <TasksView
                 onOpenTask={openTask}
                 key={`${view}-${selectedTeam?.id ?? "all"}-${selectedTaskId ?? "all"}-${taskFocus}`}
                 initialTaskId={view === "Tasks" ? selectedTaskId : null}
-                title={view}
+                title={view === "My Work" ? "My Tasks" : view}
                 initialFocus={taskFocus}
                 initialSearch={view === "Tasks" ? taskSearch : ""}
-                tasks={view === "My Tasks" ? ownTasks : tasks}
+                tasks={view === "My Tasks" || view === "My Work" ? ownTasks : tasks}
                 teams={teams}
                 teamMembers={teamMembers}
                 selectedTeamId={selectedTeam?.id ?? "all"}
                 onTeamChange={setSelectedTeamId}
-                projects={teamScope.projects}
-                people={teamScope.people}
+                projects={memberAssignedProjects}
+                people={dashboardTeamPeople}
                 profileId={profileId}
                 role={role}
                 updateTask={updateTaskStatus}
@@ -489,7 +530,7 @@ export default function Home() {
 
             {view === "AI Assistant" && (
               <AIAssistantView
-                projects={teamScope.projects}
+                projects={memberAssignedProjects}
                 tasks={teamScope.tasks}
                 userName={userName}
                 notify={notify}
@@ -500,7 +541,7 @@ export default function Home() {
             {view === "Calendar" && (
               <CalendarView
                 onOpenTask={openTask}
-                projects={teamScope.projects}
+                projects={memberAssignedProjects}
                 tasks={teamScope.tasks}
                 onSelectProject={openProject}
                 onTasks={() => navigateToView("Tasks")}
@@ -508,7 +549,7 @@ export default function Home() {
             )}
             {view === "Reports" && (
               <ReportsView
-                projects={teamScope.projects}
+                projects={memberAssignedProjects}
                 tasks={teamScope.tasks}
                 people={teamScope.people}
                 onTeam={
@@ -521,8 +562,8 @@ export default function Home() {
 
             {view === "Revisions" && (
               <RevisionsView
-                projects={teamScope.projects}
-                tasks={teamScope.tasks}
+                projects={memberAssignedProjects}
+                tasks={role === "Team Member" ? ownTasks : teamScope.tasks}
                 profileId={profileId}
                 role={role}
                 notify={notify}

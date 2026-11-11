@@ -22,7 +22,6 @@ import {
   DeadlineList,
 } from "@/components/dashboard/deadline-panels";
 import { ProjectTable } from "@/components/dashboard/project-table";
-import { MemberTasks } from "@/components/dashboard/member-tasks";
 import { RecentUpdates } from "@/components/dashboard/work-insights";
 import { QuickTaskModal } from "@/components/dashboard/quick-task-modal";
 import {
@@ -34,6 +33,7 @@ import {
   DashboardGreeting,
   dashboardGreeting,
 } from "./dashboard-greeting";
+import { TeamMemberDashboard } from "@/components/dashboard/team-member-dashboard";
 
 import { taskStatus } from "@/lib/task-focus";
 import type { TaskFocus } from "@/lib/task-focus";
@@ -81,6 +81,10 @@ export function Dashboard({
   const [now, setNow] = React.useState(() => Date.now());
   const [tableStatus, setTableStatus] = React.useState<string>("priority");
   const [quickTaskOpen, setQuickTaskOpen] = React.useState(false);
+  const member = role === "Team Member";
+  const [viewMode, setViewMode] = React.useState<"overview" | "member">(
+    member ? "member" : "overview",
+  );
 
   const filterTableTo = (status: string) => {
     setTableStatus(status);
@@ -96,7 +100,6 @@ export function Dashboard({
     const timer = window.setInterval(() => setNow(Date.now()), 60000);
     return () => window.clearInterval(timer);
   }, []);
-  const member = role === "Team Member";
   const myTasks = useMemo(
     () =>
       tasks.filter(
@@ -186,7 +189,7 @@ export function Dashboard({
       detail: "Active assignments",
       icon: ListTodo,
       tone: "blue",
-      onClick: () => setView("My Tasks"),
+      onClick: () => setView(member ? "My Work" : "My Tasks"),
     },
     {
       label: "In Progress",
@@ -194,7 +197,7 @@ export function Dashboard({
       detail: "Work underway",
       icon: Activity,
       tone: "cyan",
-      onClick: () => setView("My Tasks"),
+      onClick: () => setView(member ? "My Work" : "My Tasks"),
     },
     {
       label: "In Review / Revision",
@@ -204,7 +207,7 @@ export function Dashboard({
       detail: "Awaiting feedback",
       icon: MessageSquare,
       tone: "amber",
-      onClick: () => onTaskQueue ? onTaskQueue("review") : setView("My Tasks"),
+      onClick: () => onTaskQueue ? onTaskQueue("review") : setView(member ? "My Work" : "My Tasks"),
     },
     {
       label: "Completed",
@@ -214,7 +217,7 @@ export function Dashboard({
       detail: "Finished tasks",
       icon: CheckCircle2,
       tone: "green",
-      onClick: () => setView("My Tasks"),
+      onClick: () => setView(member ? "My Work" : "My Tasks"),
     },
   ];
   return (
@@ -229,20 +232,46 @@ export function Dashboard({
             <p>Here&apos;s what&apos;s happening with your projects today.</p>
           </div>
           <div className="studio-page-actions">
+            {!member && (
+              <div className="inline-flex rounded-xl bg-subtle p-1 border border-border text-xs font-semibold mr-1">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("overview")}
+                  className={`rounded-lg px-2.5 py-1 transition ${
+                    viewMode === "overview"
+                      ? "bg-card text-foreground shadow-xs font-bold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Management
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("member")}
+                  className={`rounded-lg px-2.5 py-1 transition ${
+                    viewMode === "member"
+                      ? "bg-card text-foreground shadow-xs font-bold"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  TaskMaster Hub
+                </button>
+              </div>
+            )}
             <button
               className="studio-button"
               onClick={() => setView("AI Assistant")}
               title="Open AI Project Coordinator"
             >
-              <Bot size={16} className="text-[#7c6af2]" />
+              <Bot size={16} className="text-primary" />
               AI Insights
             </button>
             <button
               className="studio-button"
-              onClick={() => setView("Daily Work")}
+              onClick={() => setView(member ? "My Work" : "Daily Work")}
             >
               <CalendarCheck size={16} />
-              Daily Work
+              {member ? "My Work" : "Daily Work"}
               <span className="studio-button-count">
                 {visibleTasks.filter(isActiveTask).length}
               </span>
@@ -283,31 +312,42 @@ export function Dashboard({
           ))}
         </div>
 
-        {/* 2-Column Linear Workspace Layout: Primary Projects on Left, Triage/Insights on Right */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Main Operational Column: Projects Table (7 cols on lg, 8 cols on xl) */}
-          <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-5 min-w-0">
-            <ProjectTable
-              personal={role !== "Admin"}
-              projects={projects}
-              people={people}
-              now={now}
-              onSelect={select}
-              onCalendar={() => setView("Calendar")}
-              statusFilter={tableStatus}
-              onStatusFilterChange={setTableStatus}
-            />
-          </div>
-
-          {/* Triage & Companion Column: Approvals, Deadlines, and Studio Health (5 cols on lg, 4 cols on xl) */}
-          <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-5 min-w-0">
-            {member ? (
-              <MemberTasks
-                onOpenTask={onOpenTask}
-                tasks={myTasks}
-                onViewTasks={() => setView("My Tasks")}
+        {/* Dashboard Body: If Team Member (or TaskMaster Hub mode), show dedicated TeamMemberDashboard */}
+        {member || viewMode === "member" ? (
+          <TeamMemberDashboard
+            userName={userName}
+            role={role}
+            profileId={profileId}
+            tasks={visibleTasks}
+            projects={projects}
+            people={people}
+            teamPeople={teamPeople}
+            now={now}
+            onOpenTask={onOpenTask}
+            onSelectProject={select}
+            setView={setView}
+            notify={notify}
+            onRefresh={onRefresh}
+          />
+        ) : (
+          /* 2-Column Linear Workspace Layout: Primary Projects on Left, Triage/Insights on Right */
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Main Operational Column: Projects Table (7 cols on lg, 8 cols on xl) */}
+            <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-5 min-w-0">
+              <ProjectTable
+                personal={role !== "Admin"}
+                projects={projects}
+                people={people}
+                now={now}
+                onSelect={select}
+                onCalendar={() => setView("Calendar")}
+                statusFilter={tableStatus}
+                onStatusFilterChange={setTableStatus}
               />
-            ) : (
+            </div>
+
+            {/* Triage & Companion Column: Approvals, Deadlines, and Studio Health (5 cols on lg, 4 cols on xl) */}
+            <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-5 min-w-0">
               <ApprovalPanel
                 onOpenTask={onOpenTask}
                 now={now}
@@ -317,42 +357,42 @@ export function Dashboard({
                 onReviewDecision={onReviewDecision}
                 onViewAll={() => onTaskQueue ? onTaskQueue("review") : setView("Tasks")}
               />
-            )}
 
-            <DeadlineList
-              tasks={visibleTasks}
-              onOpenTask={onOpenTask}
-              projects={projects}
-              people={people}
-              now={now}
-              onSelect={select}
-              onCalendar={() => setView("Calendar")}
-            />
+              <DeadlineList
+                tasks={visibleTasks}
+                onOpenTask={onOpenTask}
+                projects={projects}
+                people={people}
+                now={now}
+                onSelect={select}
+                onCalendar={() => setView("Calendar")}
+              />
 
-            <AttentionList
-              projects={projects}
-              people={people}
-              now={now}
-              onSelect={select}
-            />
+              <AttentionList
+                projects={projects}
+                people={people}
+                now={now}
+                onSelect={select}
+              />
 
-            <StatusOverview projects={projects} onSelectStatus={filterTableTo} />
+              <StatusOverview projects={projects} onSelectStatus={filterTableTo} />
 
-            <RecentUpdates
-              tasks={visibleTasks}
-              projects={projects}
-              onOpenTask={onOpenTask}
-              onSelectProject={select}
-            />
+              <RecentUpdates
+                tasks={visibleTasks}
+                projects={projects}
+                onOpenTask={onOpenTask}
+                onSelectProject={select}
+              />
 
-            <TeamOverview
-              partial={member}
-              projects={projects}
-              people={teamPeople}
-              onViewTeam={!member ? () => setView("Team") : undefined}
-            />
+              <TeamOverview
+                partial={member}
+                projects={projects}
+                people={teamPeople}
+                onViewTeam={!member ? () => setView("Team") : undefined}
+              />
+            </div>
           </div>
-        </div>
+        )}
         <QuickTaskModal
           open={quickTaskOpen}
           onClose={() => setQuickTaskOpen(false)}

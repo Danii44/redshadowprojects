@@ -311,6 +311,24 @@ export function ProjectsView({
   });
 
   const sortedProjects = [...filteredProjects].sort((a, b) => {
+    // When viewing the Priority tab, sort by due date (soonest deadline first)
+    if (statusFilter === "priority" && sortBy === "status_workflow") {
+      const timeA = a.deadline ? new Date(a.deadline).getTime() : Infinity;
+      const timeB = b.deadline ? new Date(b.deadline).getTime() : Infinity;
+      if (timeA !== timeB) return timeA - timeB;
+
+      const priorityOrder: Record<string, number> = {
+        critical: 3,
+        high: 2,
+        normal: 1,
+      };
+      const rankA = priorityOrder[a.priority?.toLowerCase() ?? "normal"] ?? 1;
+      const rankB = priorityOrder[b.priority?.toLowerCase() ?? "normal"] ?? 1;
+      if (rankA !== rankB) return rankB - rankA;
+
+      return a.name.localeCompare(b.name);
+    }
+
     if (sortBy === "status_workflow") {
       const statusOrder: Record<string, number> = {
         open: 1,

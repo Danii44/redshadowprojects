@@ -39,14 +39,22 @@ export async function syncProjectStatusOnTaskAssignment(
 ) {
   if (!supabase || !projectId || !assigneeId) return;
   try {
-    await supabase
+    // 1. Check if the project is currently in 'open' status (case-insensitive)
+    const { data: project } = await supabase
       .from("projects")
-      .update({
-        status: "in_progress",
-        updated_at: new Date().toISOString(),
-      })
+      .select("id, status")
       .eq("id", projectId)
-      .eq("status", "open");
+      .maybeSingle();
+
+    if (project && normalizeProjectStatus(project.status) === "open") {
+      await supabase
+        .from("projects")
+        .update({
+          status: "in_progress",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", projectId);
+    }
   } catch {
     // Ignore network or permission errors
   }

@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
+import { getAppRole } from "@/lib/utils";
 
 export async function POST(request: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -23,11 +24,12 @@ export async function POST(request: Request) {
 
   const { data: profile } = await client
     .from("users")
-    .select("id")
+    .select("id, role")
     .eq("auth_user_id", authData.user.id)
     .single();
 
   const userProfileId = profile?.id;
+  const userRole = getAppRole(profile?.role);
 
   const body = (await request.json()) as {
     actionType?: string;
@@ -49,14 +51,17 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Task title is required." }, { status: 400 });
       }
 
-      const initialStatus = assigneeId ? "in_progress" : "open";
+      // Role check: Team Members can only create tasks for themselves
+      const targetAssigneeId = userRole === "Team Member" ? userProfileId : (assigneeId || userProfileId);
+      const initialStatus = targetAssigneeId ? "in_progress" : "open";
+
       const { data: newTask, error } = await db
         .from("tasks")
         .insert([
           {
             title: title.trim(),
             project_id: projectId || null,
-            assignee_id: assigneeId || null,
+            assignee_id: targetAssigneeId,
             created_by: userProfileId || null,
             due_at: dueAt ? new Date(dueAt).toISOString() : null,
             priority: priority || "normal",
@@ -70,12 +75,19 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: error.message }, { status: 400 });
       }
 
-      if (projectId && assigneeId) {
-        await db
+      if (projectId && targetAssigneeId) {
+        const { data: proj } = await db
           .from("projects")
-          .update({ status: "in_progress", updated_at: new Date().toISOString() })
+          .select("id, status")
           .eq("id", projectId)
-          .eq("status", "open");
+          .maybeSingle();
+
+        if (proj && (!proj.status || proj.status.toLowerCase() === "open")) {
+          await db
+            .from("projects")
+            .update({ status: "in_progress", updated_at: new Date().toISOString() })
+            .eq("id", projectId);
+        }
       }
 
       return NextResponse.json({
@@ -91,8 +103,31 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Task ID is required." }, { status: 400 });
       }
 
+      // Role check: Team Members can only update their own tasks
+      if (userRole === "Team Member") {
+        const { data: existingTask } = await db
+          .from("tasks")
+          .select("id, assignee_id, created_by")
+          .eq("id", taskId)
+          .single();
+        if (
+          !existingTask ||
+          (existingTask.assignee_id !== userProfileId && existingTask.created_by !== userProfileId)
+        ) {
+          return NextResponse.json(
+            { error: "Permission denied: Team Members can only modify their own tasks." },
+            { status: 403 },
+          );
+        }
+      }
+
       const updates: Record<string, string> = { updated_at: new Date().toISOString() };
-      if (status) updates.status = status;
+      // Team Members submitting complete task go to in_review
+      if (status) {
+        updates.status = userRole === "Team Member" && ["completed", "closed"].includes(status.toLowerCase())
+          ? "in_review"
+          : status;
+      }
       if (priority) updates.priority = priority;
 
       const { error } = await db.from("tasks").update(updates).eq("id", taskId);
@@ -110,6 +145,24 @@ export async function POST(request: Request) {
       const { taskId, newDueAt } = payload;
       if (!taskId || !newDueAt) {
         return NextResponse.json({ error: "Task ID and new due date are required." }, { status: 400 });
+      }
+
+      // Role check: Team Members can only reschedule their own tasks
+      if (userRole === "Team Member") {
+        const { data: existingTask } = await db
+          .from("tasks")
+          .select("id, assignee_id, created_by")
+          .eq("id", taskId)
+          .single();
+        if (
+          !existingTask ||
+          (existingTask.assignee_id !== userProfileId && existingTask.created_by !== userProfileId)
+        ) {
+          return NextResponse.json(
+            { error: "Permission denied: Team Members can only reschedule their own tasks." },
+            { status: 403 },
+          );
+        }
       }
 
       const { error } = await db

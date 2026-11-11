@@ -58,7 +58,7 @@ export function ProjectTable({
       track === "all" || (track === "fixed" ? project.project_type !== "hourly_ongoing" && Boolean(project.deadline) : project.project_type === "hourly_ongoing" || !project.deadline),
     );
     if (sort === "name") rows.sort((a, b) => a.name.localeCompare(b.name));
-    if (sort === "deadline")
+    else if (sort === "deadline" || status === "priority")
       rows.sort(
         (a, b) =>
           (a.deadline ? new Date(a.deadline).getTime() : Infinity) -

@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import type { Project, Role, Task, User } from "@/lib/types";
-import { getAppRole, getInitials, updateTaskWithFallback } from "@/lib/utils";
+import { getAppRole, getInitials, updateTaskWithFallback, syncProjectStatusOnTaskAssignment } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 
 interface DailyWorkViewProps {
@@ -409,6 +409,7 @@ export function DailyWorkView({
     if (error) return notify(`Could not add task: ${error.message}`);
 
     if (selfTaskForm.projectId) {
+      await syncProjectStatusOnTaskAssignment(supabase, selfTaskForm.projectId, profileId);
       await supabase.from("project_members").upsert(
         {
           project_id: selfTaskForm.projectId,
@@ -457,6 +458,7 @@ export function DailyWorkView({
     if (error) return notify(`Could not assign task: ${error.message}`);
 
     if (assignForm.projectId) {
+      await syncProjectStatusOnTaskAssignment(supabase, assignForm.projectId, assignForm.assigneeId);
       await supabase.from("project_members").upsert(
         {
           project_id: assignForm.projectId,
@@ -592,6 +594,25 @@ export function DailyWorkView({
     refresh();
   };
 
+  const startGeneralProgressLog = () => {
+    const firstActive =
+      filteredAssignedTasks.find(
+        (t) => !["Completed", "Closed", "Cancelled", "In Review"].includes(t.state),
+      ) || filteredAssignedTasks[0];
+    if (firstActive) {
+      setLoggingProgressTask(firstActive);
+      setProgressForm({
+        notes: "",
+        completionPct: firstActive.completion_percentage ?? 50,
+        hoursSpent: "4",
+        blocker: firstActive.blocked_reason ?? "",
+        taskState: firstActive.state === "In Progress" ? firstActive.state : "In Progress",
+      });
+    } else {
+      notify("No active tasks found to log progress on. Check your assignments in My Tasks.");
+    }
+  };
+
   return (
     <div className="space-y-7">
       {/* Top Header & Action Bar */}
@@ -603,18 +624,25 @@ export function DailyWorkView({
           </h1>
           <p className="mt-1 text-xs font-semibold text-muted-foreground">
             {role === "Team Member"
-              ? "Work through your tasks, log progress, and submit finished work for review."
-              : "Assign work, track progress, and review submitted tasks."}
+              ? "Record daily progress, log hours worked, and submit finished milestones for review."
+              : "Review submitted progress, track logged hours, and manage team deliverables."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <button
-            onClick={() => setAddingSelfTask(true)}
-            className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-on-strong hover:bg-red-strong transition shadow-xs cursor-pointer"
+            onClick={startGeneralProgressLog}
+            className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-on-strong hover:bg-primary-hover transition shadow-xs cursor-pointer"
           >
-            <Plus size={16} />
-            Add my task
+            <FileText size={16} />
+            Log Daily Progress
+          </button>
+          <button
+            onClick={() => setAddingSelfTask(true)}
+            className="flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-subtle transition cursor-pointer shadow-xs"
+          >
+            <Plus size={15} />
+            Quick Task
           </button>
           {isManagerRole && (
             <button
