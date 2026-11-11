@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUpDown, Plus, Search, SlidersHorizontal } from "lucide-react";
 import type { Project, Role, Team, TeamMember, Task, User } from "@/lib/types";
-import { canEdit, isProjectLate, normalizeProjectStatus } from "@/lib/utils";
+import { canEdit, isProjectInRevision, isProjectLate, normalizeProjectStatus } from "@/lib/utils";
 import { projectDepartmentIds } from "@/lib/team-scope";
 import { supabase } from "@/lib/supabase";
 import { ProjectCreateModal } from "./project-create-modal";
@@ -251,6 +251,7 @@ export function ProjectsView({
 
   const statusCounts = {
     priority: searchedProjects.filter((p) => {
+      if (isProjectInRevision(p)) return false;
       const status = normalizeProjectStatus(p.status);
       const isAct = !["delivered", "closed", "cancelled"].includes(status);
       const prio = (p.priority || "").toLowerCase();
@@ -299,6 +300,7 @@ export function ProjectsView({
     if (statusFilter === "all") return true;
     if (statusFilter === "active") return isAct;
     if (statusFilter === "priority") {
+      if (isProjectInRevision(project)) return false;
       const prio = (project.priority || "").toLowerCase();
       const isLate = isProjectLate(project.deadline, project.project_type);
       const isOpenOrInProgress = status === "open" || status === "in_progress";

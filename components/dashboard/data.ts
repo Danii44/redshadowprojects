@@ -1,6 +1,6 @@
 import type { Project, ProjectStatus, Task } from "@/lib/types";
 import { isTaskActive } from "@/lib/task-focus";
-import { normalizeProjectStatus } from "@/lib/utils";
+import { normalizeProjectStatus, isProjectInRevision } from "@/lib/utils";
 
 export const isActiveProject = (project: Project) =>
   !project.archived_at &&
@@ -80,11 +80,13 @@ export function filterProjects(
     (project) => {
       const normStatus = normalizeProjectStatus(project.status);
       const isAct = isActiveProject(project);
+      const inRevision = isProjectInRevision(project);
       const matchesStatus =
         status === "all"
           ? true
           : status === "priority"
             ? isAct &&
+              !inRevision &&
               (["open", "in_progress"].includes(normStatus) ||
                 ["critical", "high"].includes(
                   (project.priority || "").toLowerCase(),

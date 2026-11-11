@@ -13,7 +13,7 @@ import type { Project, User } from "@/lib/types";
 import { PROJECT_STATUSES } from "@/lib/constants";
 import { AvatarGroup } from "@/components/ui/avatar";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { getProjectTheme } from "@/lib/utils";
+import { getProjectTheme, isProjectInRevision, normalizeProjectStatus } from "@/lib/utils";
 import {
   dateLabel,
   daysLeft,
@@ -68,7 +68,8 @@ export function ProjectTable({
   }, [projects, query, status, track, sort]);
   const priorityCount = useMemo(() => {
     return projects.filter((p) => {
-      const normStatus = (p.status || "").toLowerCase().replaceAll(" ", "_");
+      if (isProjectInRevision(p)) return false;
+      const normStatus = normalizeProjectStatus(p.status);
       const isAct = !["delivered", "closed", "cancelled"].includes(normStatus);
       const prio = (p.priority || "").toLowerCase();
       const isLate = Boolean(p.deadline) && new Date(p.deadline!).getTime() < now;

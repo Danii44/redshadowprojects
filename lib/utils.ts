@@ -71,6 +71,35 @@ export function normalizeProjectStatus(
     : "open";
 }
 
+/** Check whether a project/order is currently in revision or review */
+export function isProjectInRevision(project?: {
+  status?: string | null;
+  revisions?: Array<{ state?: string | null }> | null;
+} | null): boolean {
+  if (!project) return false;
+  const normStatus = normalizeProjectStatus(project.status);
+  const rawStatus = (project.status || "").toLowerCase();
+
+  const isRevisionStatus =
+    normStatus === "revisions" ||
+    normStatus === "in_review" ||
+    rawStatus.includes("revision") ||
+    rawStatus.includes("review") ||
+    rawStatus === "waiting_client";
+
+  const hasActiveChildRevision = Boolean(
+    project.revisions?.some(
+      (rev) =>
+        rev.state &&
+        rev.state !== "approved" &&
+        rev.state !== "closed" &&
+        rev.state !== "completed",
+    ),
+  );
+
+  return isRevisionStatus || hasActiveChildRevision;
+}
+
 /** Get the human-readable label for a project status */
 export function projectStatusLabel(status?: string | null): string {
   const normalized = normalizeProjectStatus(status);

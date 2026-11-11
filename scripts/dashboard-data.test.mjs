@@ -218,6 +218,17 @@ assert.equal(
 );
 assert.equal(projectCounts(deadlineProjects).closed, 1);
 assert.equal(filterProjects(deadlineProjects, "membership", "open").length, 3);
+
+// Verify that projects in revisions/review are excluded from the "priority" filter
+const revisionSampleProjects = [
+  { ...projects[0], id: "rev-1", name: "In Revision Project", status: "revisions", priority: "critical" },
+  { ...projects[0], id: "rev-2", name: "In Review Project", status: "in_review", priority: "high" },
+  { ...projects[0], id: "open-1", name: "Active Open Project", status: "open", priority: "high" },
+  { ...projects[0], id: "prog-1", name: "Active In Progress", status: "in_progress", priority: "normal" },
+];
+const priorityFiltered = filterProjects(revisionSampleProjects, "", "priority");
+assert.equal(priorityFiltered.length, 2);
+assert.equal(priorityFiltered.some((p) => p.status === "revisions" || p.status === "in_review"), false);
 const manyProjects = Array.from({ length: 34 }, (_, index) => ({
   ...projects[0],
   id: `test-${index}`,
