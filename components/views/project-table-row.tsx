@@ -10,6 +10,7 @@ import {
   projectStatusColor,
   projectStatusLabel,
   getProjectTheme,
+  formatOrderAddedTime,
 } from "@/lib/utils";
 import { TeamAvatarStack } from "./team-avatar-stack";
 
@@ -210,17 +211,24 @@ export function ProjectTableRow({
             onClick={() => onOpenDetail(project, "overview")}
             className="text-left group cursor-pointer"
           >
-            <div className="flex items-center gap-2">
-              <span
-                className="h-2.5 w-2.5 rounded-full shrink-0"
-                style={{ backgroundColor: getProjectTheme(project.id).hex }}
-              />
-              <span className="font-semibold text-foreground group-hover:text-[#7C6AF2] transition text-sm">
-                {project.name}
-              </span>
-              {project.code && (
-                <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-muted text-muted-foreground">
-                  {project.code}
+            <div className="flex flex-col">
+              <div className="flex items-center gap-2">
+                <span
+                  className="h-2.5 w-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: getProjectTheme(project.id).hex }}
+                />
+                <span className="font-semibold text-foreground group-hover:text-[#7C6AF2] transition text-sm">
+                  {project.name}
+                </span>
+                {project.code && (
+                  <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-muted text-muted-foreground">
+                    {project.code}
+                  </span>
+                )}
+              </div>
+              {project.created_at && (
+                <span className="text-[11px] font-normal text-muted-foreground pl-4.5">
+                  Added {formatOrderAddedTime(project.created_at)}
                 </span>
               )}
             </div>

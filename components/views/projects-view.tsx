@@ -76,6 +76,8 @@ export function ProjectsView({
 
   type ProjectSortMode =
     | "status_workflow"
+    | "created_desc"
+    | "created_asc"
     | "deadline_asc"
     | "deadline_desc"
     | "name_asc"
@@ -349,6 +351,16 @@ export function ProjectsView({
       // Secondary tie-breaker by deadline (soonest first)
       const timeA = a.deadline ? new Date(a.deadline).getTime() : Infinity;
       const timeB = b.deadline ? new Date(b.deadline).getTime() : Infinity;
+      return timeA - timeB;
+    }
+    if (sortBy === "created_desc") {
+      const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
+      const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
+      return timeB - timeA;
+    }
+    if (sortBy === "created_asc") {
+      const timeA = a.created_at ? new Date(a.created_at).getTime() : Infinity;
+      const timeB = b.created_at ? new Date(b.created_at).getTime() : Infinity;
       return timeA - timeB;
     }
     if (sortBy === "deadline_asc") {
@@ -746,6 +758,8 @@ export function ProjectsView({
               className="bg-transparent text-xs text-foreground outline-none cursor-pointer"
             >
               <option value="status_workflow">Status Workflow</option>
+              <option value="created_desc">Time Added (Newest First)</option>
+              <option value="created_asc">Time Added (Oldest First)</option>
               <option value="deadline_asc">Due Date (Soonest)</option>
               <option value="deadline_desc">Due Date (Furthest)</option>
               <option value="priority">Priority</option>

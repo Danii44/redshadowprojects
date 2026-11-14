@@ -30,6 +30,7 @@ import { taskStatus } from "@/lib/task-focus";
 import { supabase } from "@/lib/supabase";
 import { syncProjectStatusOnTaskAssignment, updateTaskWithFallback } from "@/lib/utils";
 import { Modal } from "@/components/ui/modal";
+import { PromptToTaskBar } from "@/components/tasks/prompt-to-task-bar";
 
 interface TeamMemberDashboardProps {
   userName: string;
@@ -70,6 +71,7 @@ export function TeamMemberDashboard({
   profileId,
   tasks,
   projects,
+  people = [],
   now,
   onOpenTask,
   onSelectProject,
@@ -898,6 +900,17 @@ export function TeamMemberDashboard({
               )}
             </div>
           </div>
+
+          {/* Prompt to Task Quick Bar */}
+          <PromptToTaskBar
+            projects={projects}
+            users={people || []}
+            currentUserId={profileId}
+            currentUserName={userName}
+            currentUserRole={role}
+            notify={notify}
+            onTaskCreated={() => onRefresh?.()}
+          />
 
           {/* 3. My Active Tasks Comprehensive List (Preserves tests compliance) */}
           <section className="rounded-3xl border border-border bg-card p-5 sm:p-6 shadow-sm">

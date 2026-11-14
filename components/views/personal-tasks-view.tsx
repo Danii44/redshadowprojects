@@ -29,6 +29,7 @@ import type { MyTaskBucket, Project, Role, Task, User } from "@/lib/types";
 import { PriorityBadge } from "@/components/ui/priority-badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Modal } from "@/components/ui/modal";
+import { PromptToTaskBar } from "@/components/tasks/prompt-to-task-bar";
 
 interface PersonalTasksViewProps {
   tasks: Task[];
@@ -890,6 +891,17 @@ export function PersonalTasksView({
           </div>
         </div>
       </section>
+
+      {/* Prompt to Task Quick Bar */}
+      <PromptToTaskBar
+        projects={projects}
+        users={people}
+        currentUserId={profileId}
+        currentUserName={userName}
+        currentUserRole={role}
+        notify={notify}
+        onTaskCreated={() => onRefresh?.()}
+      />
 
       {/* 3. Sub-Navigation Tabs inside My Work */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">

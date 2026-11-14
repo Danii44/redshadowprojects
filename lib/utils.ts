@@ -144,6 +144,25 @@ export function projectStatusHighlight(status?: string | null): string {
   }
 }
 
+/** Format an ISO timestamp into a human-readable "Added" time label (e.g. "Today at 3:15 PM") */
+export function formatOrderAddedTime(isoString?: string | null): string {
+  if (!isoString) return "";
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return "";
+
+  const now = new Date();
+  const isToday = d.toDateString() === now.toDateString();
+  const timeStr = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+  if (isToday) return `Today at ${timeStr}`;
+
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return `Yesterday at ${timeStr}`;
+
+  return `${d.toLocaleDateString([], { month: "short", day: "numeric" })} at ${timeStr}`;
+}
+
 /** Calculate human readable time left or overdue string with urgency colors */
 export function calculateTimeLeft(
   deadline?: string | null,

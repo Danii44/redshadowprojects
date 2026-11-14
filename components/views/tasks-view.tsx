@@ -19,6 +19,7 @@ import { scopeWorkspaceToTeam } from "@/lib/team-scope";
 import { isActiveProject } from "@/components/dashboard/data";
 import { TaskDeadlineEditor } from "@/components/tasks/task-deadline-editor";
 import { TaskCard } from "@/components/task-card";
+import { PromptToTaskBar } from "@/components/tasks/prompt-to-task-bar";
 import { PersonalTasksView } from "@/components/views/personal-tasks-view";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import type { Project, Role, Task, User, Team, TeamMember } from "@/lib/types";
@@ -601,6 +602,19 @@ export function TasksView({
           )}
         </div>
       </div>
+
+      {userCanEdit && (
+        <PromptToTaskBar
+          projects={projects}
+          users={people}
+          currentUserId={profileId}
+          currentUserName="You"
+          currentUserRole={role}
+          notify={notify}
+          onTaskCreated={() => onRefresh?.()}
+          className="mb-4"
+        />
+      )}
 
       <section className="studio-panel task-filter-panel" aria-label="Task filters">
         <div className="task-primary-filters">

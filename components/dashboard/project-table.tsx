@@ -13,7 +13,7 @@ import type { Project, User } from "@/lib/types";
 import { PROJECT_STATUSES } from "@/lib/constants";
 import { AvatarGroup } from "@/components/ui/avatar";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { getProjectTheme, isProjectInRevision, normalizeProjectStatus } from "@/lib/utils";
+import { getProjectTheme, isProjectInRevision, normalizeProjectStatus, formatOrderAddedTime } from "@/lib/utils";
 import {
   dateLabel,
   daysLeft,
@@ -52,12 +52,24 @@ export function ProjectTable({
   const [track, setTrack] = useState("all");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [sort, setSort] = useState<"name" | "deadline" | null>(null);
+  const [sort, setSort] = useState<"name" | "deadline" | "created_desc" | "created_asc" | null>(null);
   const filtered = useMemo(() => {
     const rows = filterProjects(projects, query, status).filter(project =>
       track === "all" || (track === "fixed" ? project.project_type !== "hourly_ongoing" && Boolean(project.deadline) : project.project_type === "hourly_ongoing" || !project.deadline),
     );
     if (sort === "name") rows.sort((a, b) => a.name.localeCompare(b.name));
+    else if (sort === "created_desc")
+      rows.sort(
+        (a, b) =>
+          (b.created_at ? new Date(b.created_at).getTime() : 0) -
+          (a.created_at ? new Date(a.created_at).getTime() : 0),
+      );
+    else if (sort === "created_asc")
+      rows.sort(
+        (a, b) =>
+          (a.created_at ? new Date(a.created_at).getTime() : Infinity) -
+          (b.created_at ? new Date(b.created_at).getTime() : Infinity),
+      );
     else if (sort === "deadline" || status === "priority")
       rows.sort(
         (a, b) =>
@@ -104,7 +116,27 @@ export function ProjectTable({
           <h2>{personal ? "My Projects" : "Priority Projects"}</h2>
           <p>{personal ? "Your assigned deliverables and priority tasks." : "Active priority deliverables and timelines across All Projects."}</p>
         </div>
-        <div className="studio-table-controls"><select aria-label="Filter project tracking" value={track} onChange={event => { setTrack(event.target.value); setPage(1); }}><option value="all">All tracks</option><option value="fixed">Fixed deadline</option><option value="ongoing">Hourly / Ongoing</option></select><div className="studio-table-search">
+        <div className="studio-table-controls">
+          <select
+            aria-label="Sort orders"
+            value={sort ?? ""}
+            onChange={(event) => {
+              setSort((event.target.value as "name" | "deadline" | "created_desc" | "created_asc") || null);
+              setPage(1);
+            }}
+          >
+            <option value="">Sort: Default</option>
+            <option value="created_desc">Time Added (Newest First)</option>
+            <option value="created_asc">Time Added (Oldest First)</option>
+            <option value="deadline">Due Date (Soonest)</option>
+            <option value="name">Name (A → Z)</option>
+          </select>
+          <select aria-label="Filter project tracking" value={track} onChange={event => { setTrack(event.target.value); setPage(1); }}>
+            <option value="all">All tracks</option>
+            <option value="fixed">Fixed deadline</option>
+            <option value="ongoing">Hourly / Ongoing</option>
+          </select>
+          <div className="studio-table-search">
           <Search size={16} />
           <input
             aria-label="Search dashboard projects"
@@ -318,6 +350,11 @@ export function ProjectTable({
                     </button>
                     {project.code && (
                       <p className="studio-meta">{project.code}</p>
+                    )}
+                    {project.created_at && (
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        Added {formatOrderAddedTime(project.created_at)}
+                      </p>
                     )}
                   </td>
                   <td>

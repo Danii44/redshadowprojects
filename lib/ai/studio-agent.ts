@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Role } from "@/lib/types";
 import { getAppRole } from "@/lib/utils";
+import { parseTaskMessage } from "@/lib/task-message-parser";
 
 export interface StudioAgentResponse {
   text: string;
@@ -232,43 +233,26 @@ export async function runBuiltinStudioAgent({
     return { text: lines.join("\n"), proposedAction: null };
   }
 
-  // 4. INTENT: Conversational Task Creation & Clarification Questions
-  if (
+  // 4. INTENT: Conversational Task Creation & Natural Language Message Parsing
+  const isMessageTaskIntent =
     lowerQuery.includes("create task") ||
     lowerQuery.includes("add task") ||
     lowerQuery.includes("new task") ||
+    lowerQuery.includes("working on") ||
     lowerQuery.includes("worked on") ||
     lowerQuery.includes("i did ") ||
     lowerQuery.includes("i have to ") ||
     lowerQuery.includes("i need to ") ||
-    lowerQuery.includes("add work")
-  ) {
-    // Check if the user is asking to assign to someone else when they are only a Team Member
-    if (isMember) {
-      const mentionsOtherPerson = allUsers.some(
-        (u) => u.id !== userProfileId && lowerQuery.includes(u.name.toLowerCase()),
-      );
-      if (mentionsOtherPerson) {
-        return {
-          text: "🔒 **Permission Notice**: As a **Team Member**, you can only add tasks to your **own personal work queue**.\n\nTo delegate or assign tasks to other team members, please ask your Project Leader or Admin. Would you like me to add this task to your own work list instead?",
-          proposedAction: null,
-        };
-      }
-    }
+    lowerQuery.includes("add work") ||
+    /^(?:from\s+)?[\w\s]+[:\-]/i.test(cleanQuery);
 
-    // Try to extract project
-    const matchedProject =
-      allProjects.find(
-        (p) => lowerQuery.includes(p.name.toLowerCase()) || (p.code && lowerQuery.includes(p.code.toLowerCase())),
-      ) ||
-      allProjects.find((p) => p.id === projectIdContext) ||
-      userProjects[0];
-
+  if (isMessageTaskIntent) {
     // Check if query is too vague (e.g. "add a task", "create new task", "I need to do something")
     const isVague =
-      cleanQuery.length < 15 ||
-      /^(please\s+)?(create|add|make)\s+(a\s+)?(new\s+)?task\s*$/i.test(cleanQuery) ||
-      cleanQuery.toLowerCase() === "i need to add a task";
+      cleanQuery.length < 15 &&
+      (/^(please\s+)?(create|add|make)\s+(a\s+)?(new\s+)?task\s*$/i.test(cleanQuery) ||
+        cleanQuery.toLowerCase() === "i need to add a task" ||
+        cleanQuery.toLowerCase() === "add task");
 
     if (isVague) {
       const lines: string[] = [];
@@ -286,39 +270,38 @@ export async function runBuiltinStudioAgent({
       return { text: lines.join("\n"), proposedAction: null };
     }
 
-    // Extract title
-    const extractedTitle = cleanQuery
-      .replace(/^(please\s+)?(create|add|make|suggest)\s+(a\s+)?(task\s+breakdown\s+for|new\s+task|task)?\s*:?/i, "")
-      .replace(/for project\s+.*$/i, "")
-      .replace(/(due\s+(today|tomorrow|friday|monday|\d{4}-\d{2}-\d{2}))/i, "")
-      .trim() || `Deliverable for ${matchedProject?.name || "Workspace"}`;
+    // Use intelligent Natural Language Parser
+    const parsed = parseTaskMessage(cleanQuery, {
+      users: allUsers,
+      projects: allProjects,
+      currentUserId: userProfileId,
+      currentUserName: userName,
+      currentUserRole: role,
+    });
+
+    // Check if the user is asking to assign to someone else when they are only a Team Member
+    if (isMember && parsed.assigneeId && parsed.assigneeId !== userProfileId) {
+      return {
+        text: `🔒 **Permission Notice**: As a **Team Member**, you can only add tasks to your **own personal work queue**.\n\nTo delegate or assign tasks to **${parsed.assigneeName}**, please ask your Project Leader or Admin. Would you like me to add this task to your own work queue instead?`,
+        proposedAction: null,
+      };
+    }
 
     const defaultDue = new Date(now + 2 * 86400000).toISOString().slice(0, 10);
-
-    // Resolve assignee based on permissions
-    let targetAssigneeId = userProfileId || null;
-    let targetAssigneeName = userName;
-
-    if (!isMember) {
-      const mentionedUser = allUsers.find(
-        (u) => lowerQuery.includes(u.name.toLowerCase()) || (u.email && lowerQuery.includes(u.email.toLowerCase())),
-      );
-      if (mentionedUser) {
-        targetAssigneeId = mentionedUser.id;
-        targetAssigneeName = mentionedUser.name;
-      }
-    }
+    const resolvedDueAt = parsed.dueAt ? parsed.dueAt.slice(0, 10) : defaultDue;
+    const finalProjectId = parsed.projectId || projectIdContext || null;
+    const resolvedProject = allProjects.find((p) => p.id === finalProjectId);
 
     const proposedAction = {
       type: "create_task",
-      title: extractedTitle,
-      projectId: matchedProject?.id || null,
-      assigneeId: targetAssigneeId,
-      dueAt: defaultDue,
-      priority: "normal",
+      title: parsed.title,
+      projectId: finalProjectId,
+      assigneeId: parsed.assigneeId || userProfileId || null,
+      dueAt: resolvedDueAt,
+      priority: parsed.priority,
     };
 
-    const text = `I have structured this task for you:\n\n• **Title**: ${extractedTitle}\n• **Project**: ${matchedProject?.name || "General work"}\n• **Assigned To**: ${targetAssigneeName} (${isMember ? "Your queue" : "Assigned"})\n• **Due Date**: ${defaultDue}\n\nPlease click **Confirm Action** below to add it directly to the database:`;
+    const text = `I parsed your message and prepared this task:\n\n• **Task**: ${parsed.title}\n• **Assigned To**: ${parsed.assigneeName} (${parsed.assigneeId === userProfileId ? "Your Queue" : "Assigned"})\n• **Project**: ${resolvedProject?.name || parsed.projectName || "General Work"}\n• **Due Date**: ${parsed.dueDateLabel || resolvedDueAt}\n• **Priority**: ${parsed.priority.toUpperCase()}\n\nPlease click **Confirm Action** below to add it directly to the workspace:`;
 
     return { text, proposedAction };
   }

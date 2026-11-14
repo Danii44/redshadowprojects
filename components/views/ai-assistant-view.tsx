@@ -21,10 +21,10 @@ interface Message {
 }
 
 const SUGGESTED_PROMPTS = [
+  "I am working on 3D render due tomorrow",
   "What tasks should I prioritize today?",
   "Show all overdue projects and tasks.",
   "Which projects are behind schedule?",
-  "Plan my work for next week.",
   "Summarize project activity and delivery readiness.",
 ];
 
