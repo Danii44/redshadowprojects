@@ -464,7 +464,21 @@ export function ProjectsView({
     if (!supabase) return;
     setSavingProject(true);
 
-    const code = `FDI-T${Math.floor(100 + Math.random() * 900)}`;
+    // Sequential project code: highest existing FDI-T number + 1
+    // (was a random 100–999 number, which jumped around and could clash).
+    const { data: codeRows } = await supabase
+      .from("projects")
+      .select("code")
+      .like("code", "FDI-T%");
+    let nextNumber =
+      Math.max(
+        0,
+        ...(codeRows ?? []).map((row: { code: string | null }) => {
+          const match = /^FDI-T(\d+)$/.exec(row.code ?? "");
+          return match ? Number(match[1]) : 0;
+        }),
+      ) + 1;
+    let code = `FDI-T${nextNumber}`;
 
     const deadline = projectForm.deadlineDate
       ? new Date(
@@ -501,6 +515,20 @@ export function ProjectsView({
       .insert(payload)
       .select("id")
       .single();
+
+    // If someone else just took this code (unique violation), try the next numbers.
+    for (let attempt = 0; error?.code === "23505" && attempt < 5; attempt++) {
+      nextNumber += 1;
+      code = `FDI-T${nextNumber}`;
+      payload.code = code;
+      const retry = await supabase
+        .from("projects")
+        .insert(payload)
+        .select("id")
+        .single();
+      newProject = retry.data;
+      error = retry.error;
+    }
 
     // Fallback: If 'type' or 'created_by' column does not exist in Supabase schema cache, retry without unknown columns
     if (

@@ -223,7 +223,7 @@ export function ProjectDetailDrawer({
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
                     Description
                   </h4>
-                  <p className="text-sm leading-6 text-foreground bg-subtle rounded-xl p-3 border border-border">
+                  <p className="text-sm leading-6 text-foreground bg-subtle rounded-xl p-3 border border-border whitespace-pre-line break-words">
                     {project.description}
                   </p>
                 </div>
@@ -234,7 +234,7 @@ export function ProjectDetailDrawer({
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
                     Requirements & Specifications
                   </h4>
-                  <p className="text-sm leading-6 text-foreground bg-subtle rounded-xl p-3 border border-border">
+                  <p className="text-sm leading-6 text-foreground bg-subtle rounded-xl p-3 border border-border whitespace-pre-line break-words">
                     {project.requirements}
                   </p>
                 </div>
@@ -245,7 +245,7 @@ export function ProjectDetailDrawer({
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
                     Internal Notes
                   </h4>
-                  <p className="text-sm leading-6 text-foreground bg-amber-soft rounded-xl p-3 border border-amber-border">
+                  <p className="text-sm leading-6 text-foreground bg-amber-soft rounded-xl p-3 border border-amber-border whitespace-pre-line break-words">
                     {project.internal_notes}
                   </p>
                 </div>
