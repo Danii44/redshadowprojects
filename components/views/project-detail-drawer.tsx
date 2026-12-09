@@ -32,6 +32,7 @@ interface ProjectDetailDrawerProps {
   editForm: ProjectEditFormState;
   setEditForm: React.Dispatch<React.SetStateAction<ProjectEditFormState>>;
   savingDetails: boolean;
+  canViewClient?: boolean;
   onSubmit: (e: React.FormEvent) => void;
   dynamicCategories: string[];
   isEditCustomCategory: boolean;
@@ -60,6 +61,7 @@ export function ProjectDetailDrawer({
   setIsEditCustomCategory,
   editCustomCategoryInput,
   setEditCustomCategoryInput,
+  canViewClient = false,
 }: ProjectDetailDrawerProps) {
   return (
     <Modal title={project.name} onClose={onClose} drawer>
@@ -71,7 +73,7 @@ export function ProjectDetailDrawer({
                 {project.name}
               </h2>
               <p className="text-xs font-semibold text-muted-foreground mt-1">
-                Led by {project.leader || "Unassigned"} · {project.client || "Internal"}
+                Led by {project.leader || "Unassigned"}{canViewClient ? ` · ${project.client || "Internal"}` : ""}
               </p>
             </div>
             <button
@@ -336,16 +338,18 @@ export function ProjectDetailDrawer({
                     />
                   </label>
 
-                  <label className="text-xs font-semibold text-muted-foreground">
-                    Client
-                    <input
-                      value={editForm.client}
-                      onChange={(e) =>
-                        setEditForm((current) => ({ ...current, client: e.target.value }))
-                      }
-                      className="mt-1 h-10 w-full rounded-xl border border-border px-3 text-sm font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
-                    />
-                  </label>
+                  {canViewClient && (
+                    <label className="text-xs font-semibold text-muted-foreground">
+                      Client
+                      <input
+                        value={editForm.client}
+                        onChange={(e) =>
+                          setEditForm((current) => ({ ...current, client: e.target.value }))
+                        }
+                        className="mt-1 h-10 w-full rounded-xl border border-border px-3 text-sm font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
+                      />
+                    </label>
+                  )}
 
                   <label className="text-xs font-semibold text-muted-foreground">
                     Type / Category

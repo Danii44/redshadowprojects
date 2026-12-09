@@ -32,6 +32,7 @@ interface ProjectCreateModalProps {
   setCustomCategoryInput: (value: string) => void;
   people: User[];
   savingProject: boolean;
+  canViewClient?: boolean;
 }
 
 export function ProjectCreateModal({
@@ -47,6 +48,7 @@ export function ProjectCreateModal({
   setCustomCategoryInput,
   people,
   savingProject,
+  canViewClient = false,
 }: ProjectCreateModalProps) {
   if (!open) return null;
 
@@ -141,18 +143,20 @@ export function ProjectCreateModal({
               />
             </label>
 
-            <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Client Name
-              <input
-                type="text"
-                placeholder="e.g. Acme Industries"
-                value={projectForm.client}
-                onChange={(e) =>
-                  setProjectForm((current) => ({ ...current, client: e.target.value }))
-                }
-                className="mt-1.5 h-11 w-full rounded-xl border border-border px-3 text-sm font-semibold outline-none focus:border-red focus:ring-4 focus:ring-red-border text-foreground"
-              />
-            </label>
+            {canViewClient && (
+              <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Client Name
+                <input
+                  type="text"
+                  placeholder="e.g. Acme Industries"
+                  value={projectForm.client}
+                  onChange={(e) =>
+                    setProjectForm((current) => ({ ...current, client: e.target.value }))
+                  }
+                  className="mt-1.5 h-11 w-full rounded-xl border border-border px-3 text-sm font-semibold outline-none focus:border-red focus:ring-4 focus:ring-red-border text-foreground"
+                />
+              </label>
+            )}
 
             <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Project Leader

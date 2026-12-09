@@ -42,6 +42,8 @@ interface ProjectsViewProps {
   initialCreate?: boolean;
   onClearInitialCreate?: () => void;
   onClearInitialProject?: () => void;
+  /** Only Danish and Daniyal see client names (see CLIENT_NAME_VIEWER_EMAILS). */
+  canViewClient?: boolean;
 }
 
 export function ProjectsView({
@@ -58,6 +60,7 @@ export function ProjectsView({
   initialCreate = false,
   onClearInitialCreate,
   onClearInitialProject,
+  canViewClient = false,
 }: ProjectsViewProps) {
   const dynamicCategories = Array.from(
     new Set([
@@ -108,6 +111,10 @@ export function ProjectsView({
       }
       return DEFAULT_PROJECT_COLUMNS;
     });
+  // The client column is never shown to accounts that may not see client names.
+  const columns: ProjectVisibleColumns = canViewClient
+    ? visibleColumns
+    : { ...visibleColumns, client: false };
   const [showColumnSettings, setShowColumnSettings] = useState(false);
   const columnSettingsRef = useRef<HTMLDivElement>(null);
 
@@ -498,7 +505,7 @@ export function ProjectsView({
     > = {
       name: projectForm.name,
       code,
-      client: projectForm.client || null,
+      client: canViewClient ? projectForm.client || null : null,
       type: finalType,
       project_type: projectForm.projectType,
       description: projectForm.description || null,
@@ -633,7 +640,8 @@ export function ProjectsView({
       string | number | boolean | null | undefined
     > = {
       name: editForm.name,
-      client: editForm.client || null,
+      // Never send client for accounts that can't see it, so it isn't wiped.
+      ...(canViewClient ? { client: editForm.client || null } : {}),
       type: finalType || null,
       deadline,
       priority: editForm.priority,
@@ -669,7 +677,7 @@ export function ProjectsView({
     setActiveProject({
       ...activeProject,
       name: editForm.name,
-      client: editForm.client || null,
+      client: canViewClient ? editForm.client || null : activeProject.client,
       type: editForm.type || null,
       deadline,
       due: deadline ? new Date(deadline).toLocaleDateString() : "No deadline",
@@ -811,7 +819,7 @@ export function ProjectsView({
             >
               <SlidersHorizontal size={13} className="text-muted-foreground shrink-0" />
               <span>Columns</span>
-              {!visibleColumns.client && (
+              {canViewClient && !visibleColumns.client && (
                 <span className="h-1.5 w-1.5 rounded-full bg-[#7C6AF2]" />
               )}
             </button>
@@ -832,7 +840,7 @@ export function ProjectsView({
                   Check or uncheck the items to show or hide in each row:
                 </p>
                 <div className="space-y-1">
-                  {COLUMN_OPTIONS.map((col) => (
+                  {COLUMN_OPTIONS.filter((col) => canViewClient || col.key !== "client").map((col) => (
                     <label
                       key={col.key}
                       className="flex items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-subtle cursor-pointer transition select-none"
@@ -918,18 +926,18 @@ export function ProjectsView({
                     />
                   </th>
                 )}
-                {visibleColumns.client && (
+                {columns.client && (
                   <th className={`py-3.5 ${!canEdit(role) ? "pl-4 pr-3" : "px-3"}`}>
                     CLIENT NAME
                   </th>
                 )}
                 {visibleColumns.category && (
-                  <th className={`py-3.5 ${!canEdit(role) && !visibleColumns.client ? "pl-4 pr-3" : "px-3"}`}>
+                  <th className={`py-3.5 ${!canEdit(role) && !columns.client ? "pl-4 pr-3" : "px-3"}`}>
                     PROJECT CATEGORY
                   </th>
                 )}
                 {visibleColumns.project && (
-                  <th className={`py-3.5 ${!canEdit(role) && !visibleColumns.client && !visibleColumns.category ? "pl-4 pr-3" : "px-3"}`}>
+                  <th className={`py-3.5 ${!canEdit(role) && !columns.client && !visibleColumns.category ? "pl-4 pr-3" : "px-3"}`}>
                     PROJECT NAME
                   </th>
                 )}
@@ -945,7 +953,7 @@ export function ProjectsView({
                   <td
                     colSpan={
                       (canEdit(role) ? 1 : 0) +
-                      (visibleColumns.client ? 1 : 0) +
+                      (columns.client ? 1 : 0) +
                       (visibleColumns.category ? 1 : 0) +
                       (visibleColumns.project ? 1 : 0) +
                       (visibleColumns.status ? 1 : 0) +
@@ -966,7 +974,7 @@ export function ProjectsView({
                     people={people}
                     selected={selectedIds.has(p.id)}
                     canEditProject={canEdit(role)}
-                    visibleColumns={visibleColumns}
+                    visibleColumns={columns}
                     onOpenDetail={handleOpenDetail}
                     onToggleSelect={toggleSelectOne}
                     onQuickUpdate={updateProjectQuickly}
@@ -991,6 +999,7 @@ export function ProjectsView({
         setCustomCategoryInput={setCustomCategoryInput}
         people={people}
         savingProject={savingProject}
+        canViewClient={canViewClient}
       />
 
       {activeProject && (
@@ -1007,6 +1016,7 @@ export function ProjectsView({
           onMemberToggle={toggleMemberAssignment}
           editForm={editForm}
           setEditForm={setEditForm}
+          canViewClient={canViewClient}
           savingDetails={savingDetails}
           onSubmit={updateProjectDetails}
           dynamicCategories={dynamicCategories}

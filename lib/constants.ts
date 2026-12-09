@@ -128,3 +128,16 @@ export const KANBAN_COLUMNS = [
   { label: "Done", states: ["Closed", "Completed"] },
   { label: "Cancelled", states: ["Cancelled"] },
 ];
+
+/**
+ * Only these accounts may see client names (Fiverr usernames). Everyone else,
+ * including other admins, sees no client name anywhere in the portal.
+ */
+export const CLIENT_NAME_VIEWER_EMAILS = [
+  "danish@redshadowdesigns.com",
+  "daniyal@redshadowdesigns.com",
+];
+
+export function canViewClientName(email?: string | null): boolean {
+  return Boolean(email) && CLIENT_NAME_VIEWER_EMAILS.includes(email!.trim().toLowerCase());
+}

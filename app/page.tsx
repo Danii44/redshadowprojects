@@ -40,6 +40,7 @@ export default function Home() {
     userName,
     profileId,
     authEmail,
+    canViewClient,
     projects,
     tasks,
     people,
@@ -446,6 +447,7 @@ export default function Home() {
 
             {view === "Projects" && (
               <ProjectsView
+                canViewClient={canViewClient}
                 projects={memberAssignedProjects}
                 teams={teams}
                 teamMembers={teamMembers}

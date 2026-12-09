@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { sendBrowserNotification } from "@/lib/notifications";
 import { loadWorkspaceRows } from "@/lib/workspace-data";
 import { accessibleTeamDirectory } from "@/lib/team-scope";
+import { canViewClientName } from "@/lib/constants";
 
 type ProjectMemberRow = { user_id: string };
 type ProjectPhaseRow = { state?: string; name?: string; position: number };
@@ -60,6 +61,7 @@ function mapProjects(
   profileId: string,
   currentRole: Role,
   assignedProjectIds: Set<string> = new Set(),
+  showClientName = false,
 ): Project[] {
   const visibleProjectRows = (projectRows ?? []).filter(
     (project: ProjectRow) =>
@@ -92,7 +94,8 @@ function mapProjects(
       code: project.code ?? "",
       name: project.name,
       team_id: project.team_id ?? null,
-      client: project.client ?? null,
+      // Client names are hidden unless this account is on the viewer list.
+      client: showClientName ? project.client ?? null : null,
       type: project.type ?? null,
       project_type: project.project_type ?? "fixed_deadline",
       description: project.description ?? null,
@@ -253,6 +256,7 @@ export function useWorkspace() {
   const projectSnapshotRef = useRef<Map<string, ProjectRow>>(new Map());
   const taskDeadlineRef = useRef<Map<string, string | null | undefined>>(new Map());
   const profileIdRef = useRef("");
+  const clientViewerRef = useRef(false);
   const roleRef = useRef<Role>("Admin");
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Ids already shown as browser desktop notifications this session */
@@ -281,6 +285,7 @@ export function useWorkspace() {
         pid,
         currentRole,
         new Set(taskRows.filter(task => task.assignee_id === pid && task.project_id).map(task => task.project_id!)),
+        clientViewerRef.current,
       );
       projectSnapshotRef.current = new Map(
         projectRows.map((project) => [project.id, project]),
@@ -339,6 +344,7 @@ export function useWorkspace() {
     }
 
     setAuthEmail(sessionData.session.user.email ?? "");
+    clientViewerRef.current = canViewClientName(sessionData.session.user.email);
 
     const { data: profile } = await client
       .from("users")
@@ -649,6 +655,7 @@ export function useWorkspace() {
     userName,
     profileId,
     authEmail,
+    canViewClient: canViewClientName(authEmail),
     projects,
     tasks,
     people,
