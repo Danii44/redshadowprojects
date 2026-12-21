@@ -1,3 +1,4 @@
+import { canReviewTask } from "@/lib/workflow";
 import React, { useMemo } from "react";
 import { LazyMotion, domAnimation } from "motion/react";
 import {
@@ -91,7 +92,7 @@ export function Dashboard({
     if (typeof document !== "undefined") {
       const tableEl = document.getElementById("studio-project-table");
       if (tableEl) {
-        tableEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        tableEl.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
       }
     }
   };
@@ -335,7 +336,7 @@ export function Dashboard({
             {/* Main Operational Column: Projects Table (7 cols on lg, 8 cols on xl) */}
             <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-5 min-w-0">
               <ProjectTable
-                personal={role !== "Admin"}
+                personal={role !== "Admin" && role !== "Operations Lead"}
                 projects={projects}
                 people={people}
                 now={now}
@@ -351,11 +352,11 @@ export function Dashboard({
               <ApprovalPanel
                 onOpenTask={onOpenTask}
                 now={now}
-                tasks={tasks}
+                tasks={tasks.filter(task=>task.status==="in_review" && canReviewTask(role,profileId,task,projects))}
                 projects={projects}
                 people={people}
                 onReviewDecision={onReviewDecision}
-                onViewAll={() => onTaskQueue ? onTaskQueue("review") : setView("Tasks")}
+                onViewAll={() => setView("Revisions")}
               />
 
               <DeadlineList

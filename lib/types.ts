@@ -1,5 +1,5 @@
 /** Application role assigned to each user */
-export type Role = "Admin" | "Project Leader" | "Team Member";
+export type Role = "Operations Lead" | "Admin" | "Project Leader" | "Team Member";
 
 /** Sidebar/main view identifiers */
 export type View =
@@ -9,6 +9,7 @@ export type View =
   | "My Tasks"
   | "My Work"
   | "Calendar"
+  | "Quality"
   | "Reports"
   | "Daily Work"
   | "Revisions"
@@ -138,6 +139,8 @@ export interface TaskRow {
   assignee_id?: string | null;
   created_by?: string;
   reviewer_id?: string | null;
+  review_note?: string | null;
+  submission_note?: string | null;
   status?: string;
   priority?: string;
   completion_percentage?: number;
@@ -168,6 +171,7 @@ export interface Task extends TaskRow {
 
 /** A notification from the `notifications` table */
 export interface Notification {
+  groupIds?: string[];
   id: string;
   user_id: string;
   type: string;

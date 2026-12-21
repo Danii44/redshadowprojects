@@ -14,6 +14,13 @@ import { supabase } from "@/lib/supabase";
 
 type CalendarViewMode = "month" | "week" | "day" | "agenda";
 
+import { Modal } from "@/components/ui/modal";
+
+function calendarDay(date:Date){
+  return [date.getFullYear(),String(date.getMonth()+1).padStart(2,"0"),String(date.getDate()).padStart(2,"0")].join("-");
+}
+function eventDay(value:string){return value.length===10?value:calendarDay(new Date(value));}
+
 interface CalendarViewProps {
   projects: Project[];
   tasks: Task[];
@@ -22,6 +29,7 @@ interface CalendarViewProps {
   onOpenTask?: (task: Task) => void;
   notify?: (msg: string) => void;
   onRefresh?: () => void;
+  preview?: boolean;
 }
 
 export function CalendarView({
@@ -31,7 +39,7 @@ export function CalendarView({
   onTasks,
   onOpenTask,
   notify = () => {},
-  onRefresh,
+  onRefresh, preview=false,
 }: CalendarViewProps) {
   const [now] = useState(() => Date.now());
   const [currentDate, setCurrentDate] = useState(() => new Date());
@@ -68,10 +76,10 @@ export function CalendarView({
   const handlePrev = () => {
     setCurrentDate((prev) => {
       const d = new Date(prev);
-      if (viewMode === "month") d.setMonth(d.getMonth() - 1);
+      if (viewMode === "month") d.setMonth(d.getMonth() - 1, 1);
       else if (viewMode === "week") d.setDate(d.getDate() - 7);
       else if (viewMode === "day") d.setDate(d.getDate() - 1);
-      else d.setMonth(d.getMonth() - 1);
+      else d.setMonth(d.getMonth() - 1, 1);
       return d;
     });
   };
@@ -79,10 +87,10 @@ export function CalendarView({
   const handleNext = () => {
     setCurrentDate((prev) => {
       const d = new Date(prev);
-      if (viewMode === "month") d.setMonth(d.getMonth() + 1);
+      if (viewMode === "month") d.setMonth(d.getMonth() + 1, 1);
       else if (viewMode === "week") d.setDate(d.getDate() + 7);
       else if (viewMode === "day") d.setDate(d.getDate() + 1);
-      else d.setMonth(d.getMonth() + 1);
+      else d.setMonth(d.getMonth() + 1, 1);
       return d;
     });
   };
@@ -93,6 +101,7 @@ export function CalendarView({
 
   const handleCreateTaskOnDate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (preview) return;
     if (!newTaskTitle.trim() || !quickDateModal || !supabase) return;
 
     setIsCreatingTask(true);
@@ -127,7 +136,7 @@ export function CalendarView({
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const firstDayOffset = (new Date(year, month, 1).getDay() + 6) % 7; // Monday = 0
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = calendarDay(new Date());
 
   // Month grid rendering data
   const monthCells = useMemo(() => {
@@ -137,18 +146,18 @@ export function CalendarView({
     for (let i = firstDayOffset - 1; i >= 0; i--) {
       const day = prevMonthDays - i;
       const d = new Date(year, month - 1, day);
-      cells.push({ dateStr: d.toISOString().slice(0, 10), dayNum: day, isCurrentMonth: false });
+      cells.push({ dateStr: calendarDay(d), dayNum: day, isCurrentMonth: false });
     }
     // Current month days
     for (let d = 1; d <= daysInMonth; d++) {
       const date = new Date(year, month, d);
-      cells.push({ dateStr: date.toISOString().slice(0, 10), dayNum: d, isCurrentMonth: true });
+      cells.push({ dateStr: calendarDay(date), dayNum: d, isCurrentMonth: true });
     }
     // Next month filler
     const remaining = (7 - (cells.length % 7)) % 7;
     for (let d = 1; d <= remaining; d++) {
       const date = new Date(year, month + 1, d);
-      cells.push({ dateStr: date.toISOString().slice(0, 10), dayNum: d, isCurrentMonth: false });
+      cells.push({ dateStr: calendarDay(date), dayNum: d, isCurrentMonth: false });
     }
     return cells;
   }, [year, month, daysInMonth, firstDayOffset]);
@@ -165,40 +174,40 @@ export function CalendarView({
   return (
     <div className="space-y-4">
       {/* Linear Calendar Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-[#14151a] p-4 rounded-2xl">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card p-4 rounded-2xl">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#7c6af2]/20 text-[#7c6af2]">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/20 text-primary">
             <CalendarDays size={18} />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-base font-bold text-foreground">
                 {currentDate.toLocaleDateString(undefined, {
                   month: "long",
                   year: "numeric",
                 })}
               </h1>
-              <span className="rounded-md bg-[#262933] px-2 py-0.5 text-[11px] font-mono text-muted-foreground">
+              <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-mono text-muted-foreground">
                 {filteredProjects.length} Projects · {filteredTasks.length} Tasks
               </span>
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Project deadlines, duration bars &amp; task milestones with persistent color coding.
+              Project deadlines and task milestones
             </p>
           </div>
         </div>
 
         {/* View Mode Switcher + Filters */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           {/* View Mode Tabs */}
-          <div className="flex items-center rounded-xl border border-border bg-[#1b1d24] p-1">
+          <div className="flex max-w-full flex-wrap items-center rounded-xl border border-border bg-subtle p-1">
             {(["month", "week", "day", "agenda"] as CalendarViewMode[]).map((mode) => (
               <button
                 key={mode}
-                onClick={() => setViewMode(mode)}
-                className={`rounded-lg px-3 py-1 text-xs font-semibold capitalize transition cursor-pointer ${
+                aria-pressed={viewMode===mode} onClick={() => setViewMode(mode)}
+                className={`rounded-lg px-2 sm:px-3 min-h-10 text-xs font-semibold capitalize transition cursor-pointer ${
                   viewMode === mode
-                    ? "bg-[#7c6af2] text-white shadow-xs"
+                    ? "bg-primary text-white shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -209,9 +218,9 @@ export function CalendarView({
 
           {/* Project Filter */}
           <select
-            value={selectedProjectId}
+            aria-label="Filter calendar by project" value={selectedProjectId}
             onChange={(e) => setSelectedProjectId(e.target.value)}
-            className="rounded-xl border border-border bg-[#1b1d24] px-2.5 py-1.5 text-xs font-semibold text-foreground outline-none focus:border-[#7c6af2]"
+            className="max-w-full rounded-xl border border-border bg-subtle px-2.5 py-1.5 text-xs font-semibold text-foreground outline-none focus:border-primary"
           >
             <option value="all">All Projects</option>
             {projects.map((p) => (
@@ -226,20 +235,20 @@ export function CalendarView({
             <button
               onClick={handlePrev}
               aria-label="Previous"
-              className="rounded-lg border border-border bg-[#1b1d24] p-1.5 text-muted-foreground hover:bg-[#262933] hover:text-foreground cursor-pointer"
+              className="rounded-lg border border-border bg-subtle p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
             >
               <ChevronLeft size={16} />
             </button>
             <button
               onClick={handleToday}
-              className="rounded-lg border border-border bg-[#1b1d24] px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-[#262933] cursor-pointer"
+              className="rounded-lg border border-border bg-subtle px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted cursor-pointer"
             >
               Today
             </button>
             <button
               onClick={handleNext}
               aria-label="Next"
-              className="rounded-lg border border-border bg-[#1b1d24] p-1.5 text-muted-foreground hover:bg-[#262933] hover:text-foreground cursor-pointer"
+              className="rounded-lg border border-border bg-subtle p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
             >
               <ChevronRight size={16} />
             </button>
@@ -248,12 +257,12 @@ export function CalendarView({
       </header>
 
       {/* Calendar Legend Bar */}
-      <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-[#14151a] px-4 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card px-4 py-2 text-xs">
         <span className="font-semibold text-muted-foreground uppercase text-[10px] tracking-wider">
           Legend:
         </span>
         <div className="flex items-center gap-1.5">
-          <span className="h-2.5 w-6 rounded-sm bg-[#7c6af2]/30 border-l-2 border-l-[#7c6af2]" />
+          <span className="h-2.5 w-6 rounded-sm bg-primary/30 border-l-2 border-l-primary" />
           <span className="text-secondary-foreground text-[11px]">Project Duration</span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -272,9 +281,9 @@ export function CalendarView({
 
       {/* View: Month */}
       {viewMode === "month" && (
-        <div className="rounded-2xl border border-border bg-[#14151a] overflow-hidden">
+        <div className="rounded-2xl border border-border bg-card overflow-hidden">
           {/* Weekday headers */}
-          <div className="grid grid-cols-7 border-b border-border bg-[#1b1d24] text-center text-xs font-bold text-muted-foreground">
+          <div className="grid grid-cols-7 border-b border-border bg-subtle text-center text-xs font-bold text-muted-foreground">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
               <div key={day} className="py-2.5 border-r border-border last:border-r-0">
                 {day}
@@ -290,28 +299,28 @@ export function CalendarView({
               // Projects with deadline on this day
               const dayProjects = filteredProjects.filter((p) => {
                 if (!p.deadline) return false;
-                return p.deadline.slice(0, 10) === dateStr;
+                return eventDay(p.deadline) === dateStr;
               });
 
               // Tasks due on this day
               const dayTasks = filteredTasks.filter((t) => {
                 if (!t.due_at) return false;
-                return t.due_at.slice(0, 10) === dateStr;
+                return eventDay(t.due_at) === dateStr;
               });
 
               return (
                 <div
                   key={idx}
-                  onClick={() => setQuickDateModal(dateStr)}
-                  className={`group relative min-h-[110px] border-b border-r border-border p-2 transition cursor-pointer hover:bg-[#1b1d24]/50 ${
-                    !isCurrentMonth ? "opacity-35 bg-[#0e0f13]/40" : "bg-[#14151a]"
-                  } ${isToday ? "bg-[#7c6af2]/5 ring-1 ring-inset ring-[#7c6af2]/40" : ""}`}
+
+                  className={`group relative min-w-0 min-h-[110px] border-b border-r border-border p-1 sm:p-2 transition cursor-pointer hover:bg-subtle/50 ${
+                    !isCurrentMonth ? "opacity-35 bg-background/40" : "bg-card"
+                  } ${isToday ? "bg-primary/5 ring-1 ring-inset ring-primary/40" : ""}`}
                 >
                   <div className="flex items-center justify-between mb-1.5">
                     <span
                       className={`text-xs font-bold rounded-full flex items-center justify-center h-6 w-6 ${
                         isToday
-                          ? "bg-[#7c6af2] text-white"
+                          ? "bg-primary text-white"
                           : "text-muted-foreground group-hover:text-foreground"
                       }`}
                     >
@@ -320,10 +329,10 @@ export function CalendarView({
 
                     <button
                       type="button"
-                      title={`Schedule task on ${dateStr}`}
-                      className="opacity-0 group-hover:opacity-100 rounded p-1 text-muted-foreground hover:bg-[#262933] hover:text-foreground transition"
+                      aria-label={`Schedule task on ${dateStr}`} onClick={()=>setQuickDateModal(dateStr)} title={`Schedule task on ${dateStr}`}
+                      className="absolute inset-0 flex justify-end p-1 text-muted-foreground hover:text-foreground focus-visible:outline-offset-[-3px]"
                     >
-                      <Plus size={12} />
+                      <Plus size={14} className="hidden sm:block opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"/>
                     </button>
                   </div>
 
@@ -333,20 +342,20 @@ export function CalendarView({
                     {dayProjects.map((p) => {
                       const theme = projectThemeMap.get(p.id) || getProjectTheme(p.id);
                       return (
-                        <div
-                          key={p.id}
+                        <button type="button"
+                          key={p.id} aria-label={p.name} title={p.name}
                           onClick={(e) => {
                             e.stopPropagation();
                             onSelectProject(p.id);
                           }}
-                          className={`flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold border-l-2 truncate transition hover:opacity-80 cursor-pointer ${theme.barClass}`}
+                          className={`relative w-full relative w-full flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold border-l-2 truncate transition hover:opacity-80 cursor-pointer ${theme.barClass}`}
                         >
                           <span
                             className="h-1.5 w-1.5 shrink-0 rounded-full"
                             style={{ backgroundColor: theme.hex }}
                           />
-                          <span className="truncate">{p.name}</span>
-                        </div>
+                          <span className="max-sm:sr-only truncate">{p.name}</span>
+                        </button>
                       );
                     })}
 
@@ -359,14 +368,14 @@ export function CalendarView({
                         : null;
 
                       return (
-                        <div
-                          key={t.id}
+                        <button type="button"
+                          key={t.id} aria-label={t.title} title={t.title}
                           onClick={(e) => {
                             e.stopPropagation();
                             if (onOpenTask) onOpenTask(t);
                             else onTasks();
                           }}
-                          className={`flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-medium border border-border/60 bg-[#1b1d24] truncate transition hover:border-[#7c6af2] cursor-pointer ${
+                          className={`flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-medium border border-border/60 bg-subtle truncate transition hover:border-primary cursor-pointer ${
                             isOverdue ? "text-red border-red/40 bg-red-soft/20" : "text-foreground"
                           }`}
                         >
@@ -374,8 +383,8 @@ export function CalendarView({
                             className="h-1.5 w-1.5 shrink-0 rounded-full"
                             style={{ backgroundColor: projectTheme ? projectTheme.hex : "#7c6af2" }}
                           />
-                          <span className="truncate">{t.title}</span>
-                        </div>
+                          <span className="max-sm:sr-only truncate">{t.title}</span>
+                        </button>
                       );
                     })}
                   </div>
@@ -388,10 +397,10 @@ export function CalendarView({
 
       {/* View: Agenda / Deadlines List */}
       {(viewMode === "agenda" || viewMode === "week" || viewMode === "day") && (
-        <div className="rounded-2xl border border-border bg-[#14151a] p-5">
+        <div className="rounded-2xl border border-border bg-card p-5">
           <div className="flex items-center justify-between border-b border-border pb-3 mb-4">
             <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <Clock size={16} className="text-[#7c6af2]" />
+              <Clock size={16} className="text-primary" />
               Schedule &amp; Deadlines Agenda
             </h2>
             <span className="text-xs text-muted-foreground font-semibold">
@@ -417,17 +426,17 @@ export function CalendarView({
                     : getProjectTheme();
 
                 return (
-                  <div
+                  <button type="button"
                     key={`${item.itemType}-${item.id}`}
                     onClick={() => {
                       if (isProject) onSelectProject(item.id);
                       else if (onOpenTask) onOpenTask(item as unknown as Task);
                       else onTasks();
                     }}
-                    className={`flex items-center justify-between gap-3 rounded-xl border p-3 transition cursor-pointer hover:bg-[#1b1d24] ${
+                    className={`flex w-full text-left items-center justify-between gap-3 rounded-xl border p-3 transition cursor-pointer hover:bg-subtle ${
                       isOverdue
                         ? "border-red/40 bg-red-soft/10"
-                        : "border-border bg-[#1b1d24]/60"
+                        : "border-border bg-subtle/60"
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -440,7 +449,7 @@ export function CalendarView({
                           <span className="text-xs font-bold text-foreground truncate">
                             {isProject ? (item as Project).name : (item as Task).title}
                           </span>
-                          <span className="rounded px-1.5 py-0.5 text-[9px] font-semibold bg-[#262933] text-muted-foreground uppercase">
+                          <span className="rounded px-1.5 py-0.5 text-[9px] font-semibold bg-muted text-muted-foreground uppercase">
                             {item.itemType}
                           </span>
                         </div>
@@ -467,7 +476,7 @@ export function CalendarView({
                         })}
                       </span>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
           </div>
@@ -476,8 +485,8 @@ export function CalendarView({
 
       {/* Quick Task Creation Modal for Clicked Date */}
       {quickDateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-border bg-[#1b1d24] p-5 shadow-2xl">
+        <Modal title="Schedule task" onClose={()=>{if(!isCreatingTask)setQuickDateModal(null)}}>
+          <div className="w-full max-w-md rounded-2xl border border-border bg-subtle p-5 shadow-2xl">
             <h3 className="text-sm font-bold text-foreground">
               Schedule Task on {quickDateModal}
             </h3>
@@ -493,11 +502,11 @@ export function CalendarView({
                 <input
                   type="text"
                   required
-                  autoFocus
+                  aria-label="Task title"
                   placeholder="e.g. Client prototype review"
                   value={newTaskTitle}
                   onChange={(e) => setNewTaskTitle(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-[#14151a] px-3 py-2 text-xs text-foreground outline-none focus:border-[#7c6af2]"
+                  className="w-full rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
                 />
               </div>
 
@@ -506,9 +515,9 @@ export function CalendarView({
                   Project (Optional)
                 </label>
                 <select
-                  value={newTaskProjectId}
+                  aria-label="Project (optional)" value={newTaskProjectId}
                   onChange={(e) => setNewTaskProjectId(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-[#14151a] px-3 py-2 text-xs text-foreground outline-none focus:border-[#7c6af2]"
+                  className="w-full rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
                 >
                   <option value="">No Project (General Work)</option>
                   {projects.map((p) => (
@@ -530,15 +539,15 @@ export function CalendarView({
                 </button>
                 <button
                   type="submit"
-                  disabled={isCreatingTask || !newTaskTitle.trim()}
-                  className="rounded-lg bg-[#7c6af2] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#6b58e3] cursor-pointer disabled:opacity-50"
+                  disabled={preview || isCreatingTask || !newTaskTitle.trim()}
+                  className="rounded-lg bg-primary px-3.5 py-1.5 text-xs font-bold text-white hover:brightness-95 cursor-pointer disabled:opacity-50"
                 >
-                  {isCreatingTask ? "Scheduling..." : "Schedule Task"}
+                  {preview ? "Preview only" : isCreatingTask ? "Scheduling…" : "Schedule Task"}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

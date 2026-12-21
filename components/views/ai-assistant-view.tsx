@@ -53,10 +53,11 @@ export function AIAssistantView({
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("all");
+  const follow = useRef(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (follow.current) messagesEndRef.current?.scrollIntoView({ block:"nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   };
 
   useEffect(() => {
@@ -121,6 +122,7 @@ export function AIAssistantView({
         timestamp: nowTime,
       };
 
+      follow.current=true;
       setMessages((prev) => [...prev, userMessage]);
       setInput("");
       setLoading(true);
@@ -202,17 +204,17 @@ export function AIAssistantView({
   );
 
   return (
-    <div className="flex h-[calc(100vh-5rem)] flex-col rounded-2xl border border-border bg-[#0e0f13] overflow-hidden">
+    <div className="flex h-[calc(100vh-5rem)] flex-col rounded-2xl border border-border bg-background overflow-hidden">
       {/* Linear Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-[#14151a] px-5 py-3.5 shrink-0">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-5 py-3.5 shrink-0">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#7c6af2]/20 text-[#7c6af2]">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/20 text-primary">
             <Bot size={18} />
           </div>
           <div>
             <h1 className="text-sm font-bold text-foreground flex items-center gap-2">
               Project Coordinator
-              <span className="rounded-full bg-[#7c6af2]/15 px-2 py-0.5 text-[10px] font-semibold text-[#7c6af2]">
+              <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
                 Workspace Restricted
               </span>
             </h1>
@@ -229,7 +231,7 @@ export function AIAssistantView({
             <select
               value={selectedProjectId}
               onChange={(e) => setSelectedProjectId(e.target.value)}
-              className="rounded-lg border border-border bg-[#1b1d24] px-2.5 py-1.5 text-xs font-semibold text-foreground outline-none focus:border-[#7c6af2]"
+              className="rounded-lg border border-border bg-subtle px-2.5 py-1.5 text-xs font-semibold text-foreground outline-none focus:border-primary"
             >
               <option value="all">Entire Workspace (All Projects)</option>
               {projects.map((p) => (
@@ -252,7 +254,7 @@ export function AIAssistantView({
               ])
             }
             title="Clear chat history"
-            className="rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-[#1b1d24] hover:text-foreground transition cursor-pointer"
+            className="rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-subtle hover:text-foreground transition cursor-pointer"
           >
             <Trash2 size={14} />
           </button>
@@ -260,7 +262,7 @@ export function AIAssistantView({
       </header>
 
       {/* Message Stream */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+      <div onScroll={event=>{const el=event.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<72}} className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4">
         {messages.map((message) => {
           const isUser = message.role === "user";
           return (
@@ -269,15 +271,15 @@ export function AIAssistantView({
               className={`flex gap-3 ${isUser ? "justify-end" : "justify-start"}`}
             >
               {!isUser && (
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#7c6af2]/20 text-[#7c6af2] mt-0.5">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/20 text-primary mt-0.5">
                   <Bot size={15} />
                 </div>
               )}
 
               <div
                 className={`max-w-2xl rounded-2xl px-4 py-3 text-xs leading-relaxed ${isUser
-                    ? "bg-[#7c6af2] text-white font-medium"
-                    : "border border-border bg-[#1b1d24] text-foreground"
+                    ? "bg-primary text-white font-medium"
+                    : "border border-border bg-subtle text-foreground"
                   }`}
               >
                 <div className="whitespace-pre-wrap">{message.content}</div>
@@ -302,11 +304,11 @@ export function AIAssistantView({
 
         {loading && (
           <div className="flex items-center gap-3">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#7c6af2]/20 text-[#7c6af2]">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/20 text-primary">
               <Bot size={15} />
             </div>
-            <div className="flex items-center gap-2 rounded-2xl border border-border bg-[#1b1d24] px-4 py-2.5 text-xs text-muted-foreground">
-              <Loader2 size={14} className="animate-spin text-[#7c6af2]" />
+            <div className="flex items-center gap-2 rounded-2xl border border-border bg-subtle px-4 py-2.5 text-xs text-muted-foreground">
+              <Loader2 size={14} className="animate-spin text-primary" />
               <span>Analyzing studio workspace data...</span>
             </div>
           </div>
@@ -317,7 +319,7 @@ export function AIAssistantView({
 
       {/* Suggested Prompts Pills */}
       {messages.length <= 3 && !loading && (
-        <div className="px-5 py-2 border-t border-border/50 bg-[#14151a]/60">
+        <div className="px-5 py-2 border-t border-border/50 bg-card/60">
           <p className="text-[11px] font-semibold text-muted-foreground mb-1.5 uppercase tracking-wider">
             Suggested Prompts
           </p>
@@ -326,7 +328,7 @@ export function AIAssistantView({
               <button
                 key={prompt}
                 onClick={() => handleSend(prompt)}
-                className="rounded-lg border border-border bg-[#1b1d24] px-2.5 py-1 text-[11px] font-medium text-secondary-foreground hover:border-[#7c6af2] hover:text-foreground transition cursor-pointer"
+                className="rounded-lg border border-border bg-subtle px-2.5 py-1 text-[11px] font-medium text-secondary-foreground hover:border-primary hover:text-foreground transition cursor-pointer"
               >
                 {prompt}
               </button>
@@ -336,7 +338,7 @@ export function AIAssistantView({
       )}
 
       {/* Input Bar */}
-      <div className="border-t border-border bg-[#14151a] p-3.5 shrink-0">
+      <div className="border-t border-border bg-card p-3.5 shrink-0">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -350,12 +352,12 @@ export function AIAssistantView({
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about project deadlines, overdue work, or schedule planning..."
             disabled={loading}
-            className="flex-1 rounded-xl border border-border bg-[#1b1d24] px-4 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-[#7c6af2] focus:ring-1 focus:ring-[#7c6af2]"
+            className="flex-1 rounded-xl border border-border bg-subtle px-4 py-2.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
           />
           <button
             type="submit"
             disabled={!input.trim() || loading}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#7c6af2] text-white hover:bg-[#6b58e3] transition shadow-xs cursor-pointer disabled:opacity-40"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-white hover:bg-[#6b58e3] transition shadow-xs cursor-pointer disabled:opacity-40"
           >
             <Send size={14} />
           </button>

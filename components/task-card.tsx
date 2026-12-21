@@ -20,7 +20,7 @@ interface TaskCardProps {
   people: User[];
   updateTask: (id: string | number, state: string) => void;
   assignTask: (id: string, assigneeId: string) => void;
-  deleteTask: (task: Task) => void;
+  deleteTask?: (task: Task) => void;
   editable: boolean;
   statusEditable: boolean;
   canLogWork: boolean;
@@ -291,7 +291,7 @@ export function TaskCard({
                 ))}
               </select>
             )}
-            {editable && <details className="task-danger-actions">
+            {editable && deleteTask && <details className="task-danger-actions">
               <summary className="text-xs text-muted-foreground cursor-pointer">More actions</summary>
               <button type="button" onClick={() => deleteTask(t)} className="mt-2 h-11 rounded-xl border border-red-border px-3 text-xs font-semibold text-red hover:bg-red-soft">Delete task</button>
             </details>}

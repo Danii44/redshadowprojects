@@ -26,14 +26,8 @@ import type { Project, Role, Task, User, Team, TeamMember } from "@/lib/types";
 import { canEdit, syncProjectStatusOnTaskAssignment, updateTaskWithFallback } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 
-function localDateInput(value?: string | null) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return "";
-  const pad = (number: number) => String(number).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
+import { localDateInput } from "@/lib/local-date";
+import { useQueueField } from "@/hooks/use-workspace-view";
 interface TasksViewProps {
   initialFocus?: TaskFocus;
   teams?: Team[];
@@ -75,13 +69,13 @@ export function TasksView({
   detailOnly = false,
   onOpenTask,
 }: TasksViewProps) {
-  const teamScope = scopeWorkspaceToTeam(teams.find(team => team.id === selectedTeamId), teamMembers, allTasks, projects, people);
+  const teamScope = scopeWorkspaceToTeam(teams.find(team => team.id === selectedTeamId), teamMembers, allTasks, projects, people, teams);
   const activeProjects = projects.filter(isActiveProject);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60000); return () => window.clearInterval(timer); }, []);
-  const [focus, setFocus] = useState<TaskFocus>(initialFocus);
+  const [focus, setFocus] = useQueueField<TaskFocus>("Tasks","focus",initialFocus);
   const tasks = teamScope.tasks;
-  const [searchQuery, setSearchQuery] = useState(initialSearch);
+  const [searchQuery, setSearchQuery] = useQueueField("Tasks","search",initialSearch);
   const [loggingProgressTask, setLoggingProgressTask] = useState<Task | null>(
     null,
   );
@@ -94,9 +88,9 @@ export function TasksView({
     taskState: "In Progress",
   });
   const [selectedPersonId, setSelectedPersonId] = useState<string>("all");
-  const [taskStatusFilter, setTaskStatusFilter] = useState<
-    "all" | "any" | "open" | "in_progress" | "in_review" | "completed"
-  >("all");
+  const [taskStatusFilter, setTaskStatusFilter] = useQueueField<
+    "all" | "any" | "open" | "in_progress" | "in_review" | "in_revision" | "completed"
+  >("Tasks","status","all");
   const [urgency, setUrgency] = useState("all");
   const [sort, setSort] = useState("deadline");
   const [page, setPage] = useState(1);
@@ -141,18 +135,15 @@ export function TasksView({
 
   const userCanEdit = canEdit(role);
   const isManagerRole = role !== "Team Member";
-  const selectedPerson = people.find(
-    (person) => person.id === selectedPersonId,
-  );
-  const memberProfile = people.find((person) => person.id === profileId);
+  const manage = (task:Task) => role==="Admin" || (role==="Operations Lead" && !!task.project_id) || (role==="Project Leader" && projects.some(p=>p.id===task.project_id && p.leader_id===profileId));
   const completedTaskStates = ["Completed", "Closed", "Cancelled"];
 
   const isCompletedTask = (task: Task) =>
     completedTaskStates.includes(task.state);
 
   const canMemberLogWork = (task: Task) =>
-    role === "Team Member" &&
-    (task.assignee_id === profileId || task.owner === memberProfile?.name) &&
+    role !== "Admin" &&
+    task.assignee_id === profileId &&
     !["In Review", "Completed", "Closed", "Cancelled"].includes(task.state);
 
   const startProgressLog = (task: Task) => {
@@ -162,13 +153,13 @@ export function TasksView({
       completionPct: task.completion_percentage ?? 25,
       hoursSpent: "4",
       blocker: task.blocked_reason ?? "",
-      taskState: task.state || "In Progress",
+      taskState: "In Progress",
     });
   };
 
   const memberTaskSet = tasks.filter(
     (task) =>
-      task.assignee_id === profileId || task.owner === memberProfile?.name,
+      task.assignee_id === profileId,
   );
 
   const personTaskSet =
@@ -176,8 +167,7 @@ export function TasksView({
       ? tasks
       : tasks.filter(
           (task) =>
-            task.assignee_id === selectedPersonId ||
-            task.owner === selectedPerson?.name,
+            task.assignee_id === selectedPersonId,
         );
 
   const matchesTaskStatus = (task: Task) => {
@@ -189,7 +179,9 @@ export function TasksView({
       case "in_progress":
         return task.state === "In Progress";
       case "in_review":
-        return ["In Review", "In Revision"].includes(task.state);
+        return task.state === "In Review";
+      case "in_revision":
+        return task.state === "In Revision";
       case "completed":
         return isCompletedTask(task);
       case "all":
@@ -240,6 +232,7 @@ export function TasksView({
     if (!taskForm.title.trim()) return notify("Please enter a task title");
 
     if (!supabase) return notify("Database connection is unavailable.");
+    if (role !== "Admin" && !taskForm.projectId && taskForm.assigneeId !== profileId) return notify("Choose a project to assign team work, or select yourself for a personal task.");
     {
       const initialStatus = taskForm.assigneeId ? "in_progress" : "open";
       const { error } = await supabase.from("tasks").insert([
@@ -249,7 +242,7 @@ export function TasksView({
           assignee_id: taskForm.assigneeId || null,
           created_by: profileId || null,
           due_at: taskForm.deadline
-            ? new Date(taskForm.deadline).toISOString()
+            ? new Date(taskForm.deadline+"T17:00:00").toISOString()
             : null,
           status: initialStatus,
         },
@@ -302,11 +295,12 @@ export function TasksView({
 
   const handleEditTask = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!editingTask || !userCanEdit) return;
+    if (!editingTask || !manage(editingTask)) return;
     if (!editTaskForm.title.trim()) return notify("Please enter a task title");
     if (!supabase) return notify("Database connection is unavailable.");
 
     setSavingTaskEdit(true);
+    const dateChanged = editTaskForm.deadline !== localDateInput(editingTask.due_at);
     const dueAt = editTaskForm.deadline
       ? new Date(`${editTaskForm.deadline}T17:00:00`).toISOString()
       : null;
@@ -320,7 +314,7 @@ export function TasksView({
       }
     }
     const nextStatus =
-      editTaskForm.assigneeId && editTaskForm.status === "open"
+      editTaskForm.assigneeId !== editingTask.assignee_id && editTaskForm.assigneeId && editTaskForm.status === "open"
         ? "in_progress"
         : editTaskForm.status;
 
@@ -331,6 +325,7 @@ export function TasksView({
       assignee_id: editTaskForm.assigneeId || null,
       priority: editTaskForm.priority,
       status: nextStatus,
+      ...(dateChanged ? {
       due_at: dueAt,
       my_tasks_bucket: !editTaskForm.deadline
         ? "later"
@@ -338,15 +333,16 @@ export function TasksView({
           ? "today"
           : "upcoming",
       reminder_at: reminderAt?.toISOString() ?? null,
+      } : {}),
       updated_at: new Date().toISOString(),
-    }).eq("id", editingTask.id);
+    }).eq("id", editingTask.id).select("id").single();
 
     if (error) {
       setSavingTaskEdit(false);
       return notify(`Could not update task: ${error.message}`);
     }
 
-    if (editTaskForm.assigneeId && editTaskForm.projectId) {
+    if (editTaskForm.assigneeId && editTaskForm.projectId && (editTaskForm.assigneeId !== editingTask.assignee_id || editTaskForm.projectId !== editingTask.project_id)) {
       await syncProjectStatusOnTaskAssignment(
         supabase,
         editTaskForm.projectId,
@@ -375,7 +371,7 @@ export function TasksView({
   const updateAssignee = async (taskId: string, assigneeId: string) => {
     if (!supabase || !userCanEdit) return;
     const task = tasks.find((t) => t.id === taskId);
-    if (!task) return;
+    if (!task || !manage(task)) return;
 
     const shouldAdvanceTask =
       Boolean(assigneeId) &&
@@ -392,7 +388,7 @@ export function TasksView({
     const { error } = await supabase
       .from("tasks")
       .update(updates)
-      .eq("id", taskId);
+      .eq("id", taskId).select("id").single();
 
     if (error) return notify(error.message);
 
@@ -423,12 +419,12 @@ export function TasksView({
   const deleteTask = async (task: Task) => {
     if (
       !supabase ||
-      !userCanEdit ||
+      !manage(task) ||
       !window.confirm(`Delete task "${task.title}"?`)
     )
       return;
 
-    const { error } = await supabase.from("tasks").delete().eq("id", task.id);
+    const { error } = await supabase.from("tasks").delete().eq("id", task.id).select("id").single();
     if (error) return notify(error.message);
     notify("Task deleted");
     refresh();
@@ -440,7 +436,7 @@ export function TasksView({
     setSubmitting(true);
     const { error } = await updateTaskWithFallback(supabase, task.id, {
       completion_percentage: 100,
-      status: "in_review",
+      status: task.project_id?"in_review":"completed",
       submitted_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     });
@@ -451,25 +447,7 @@ export function TasksView({
       return;
     }
 
-    const { error: commentError } = await supabase.from("task_comments").insert({
-      task_id: task.id,
-      author_id: profileId,
-      body: JSON.stringify({
-        type: "daily_progress",
-        notes: "Task submitted for admin review.",
-        completionPct: 100,
-        hoursSpent: 0,
-        blocker: null,
-      }),
-    });
-
-    if (commentError) {
-      notify(`Task sent to review, but its history could not be saved: ${commentError.message}`);
-      refresh();
-      return;
-    }
-
-    notify("Task sent to review");
+    notify(task.project_id?"Task sent to review":"Personal task completed");
     refresh();
   };
 
@@ -486,49 +464,13 @@ export function TasksView({
     }
 
     setSubmitting(true);
-    const databaseState = progressForm.taskState
-      .toLowerCase()
-      .replaceAll(" ", "_");
-
-    const { error } = await updateTaskWithFallback(
-      supabase,
-      loggingProgressTask.id,
-      {
-        completion_percentage: progressForm.completionPct,
-        blocked_reason: progressForm.blocker.trim() || null,
-        blocked_at: progressForm.blocker.trim() ? (loggingProgressTask.blocked_at || new Date().toISOString()) : null,
-        status: databaseState,
-        submitted_at:
-          databaseState === "in_review" ? new Date().toISOString() : null,
-        updated_at: new Date().toISOString(),
-      },
-    );
+    const {error}=await supabase.rpc("log_task_progress",{
+      tid:loggingProgressTask.id,pct:progressForm.completionPct,hours:parseFloat(progressForm.hoursSpent)||0,
+      details:progressForm.notes.trim(),obstacle:progressForm.blocker.trim(),
+      submit_review:progressForm.taskState==="In Review",expected_at:loggingProgressTask.updated_at
+    });
     setSubmitting(false);
-
-    if (error) {
-      notify(`Could not update task progress: ${error.message}`);
-      return;
-    }
-
-    const { error: dailyUpdateError } = await supabase.from("daily_updates").insert({
-      user_id: profileId,
-      project_id: loggingProgressTask.project_id || null,
-      summary: progressForm.notes.trim(),
-      blockers: progressForm.blocker.trim() || null,
-      next_steps: `Completion: ${progressForm.completionPct}%, Hours: ${progressForm.hoursSpent}h`,
-      update_date: new Date().toISOString().slice(0, 10),
-    });
-    const { error: commentError } = await supabase.from("task_comments").insert({
-      task_id: loggingProgressTask.id,
-      author_id: profileId,
-      body: JSON.stringify({
-        type: "daily_progress",
-        notes: progressForm.notes.trim(),
-        completionPct: progressForm.completionPct,
-        hoursSpent: parseFloat(progressForm.hoursSpent) || 0,
-        blocker: progressForm.blocker.trim() || null,
-      }),
-    });
+    if(error)return notify("Could not save progress: "+error.message);
 
     setLoggingProgressTask(null);
     setProgressForm({
@@ -538,16 +480,6 @@ export function TasksView({
       blocker: "",
       taskState: "In Progress",
     });
-    if (dailyUpdateError || commentError) {
-      const failures = [
-        dailyUpdateError && `daily update: ${dailyUpdateError.message}`,
-        commentError && `task history: ${commentError.message}`,
-      ].filter(Boolean);
-      notify(`Task progress was updated, but ${failures.join(" and ")} could not be saved.`);
-      refresh();
-      return;
-    }
-
     notify("Daily progress log recorded successfully!");
     refresh();
   };
@@ -627,7 +559,7 @@ export function TasksView({
             <input
               type="text"
               aria-label="Search tasks"
-              placeholder="Search tasks or projects…"
+              placeholder="Search tasks…"
               value={searchQuery}
               onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
               className="h-10 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-xs font-semibold text-foreground outline-none focus:border-red focus:ring-4 focus:ring-red-border"
@@ -639,7 +571,7 @@ export function TasksView({
             <select aria-label="Filter tasks by department team" value={selectedTeamId}
               onChange={event => { onTeamChange(event.target.value); setSelectedPersonId("all"); setPage(1); }}
               className="h-11 max-w-full rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground">
-              <option value="all">{role === "Admin" ? "All department teams" : "My department teams"}</option>
+              <option value="all">{role === "Admin" || role==="Operations Lead" ? "All department teams" : "My department teams"}</option>
               {teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
             </select>
           </label>}
@@ -680,7 +612,8 @@ export function TasksView({
             ["all", "Active", scopedTasks.filter(t => !isCompletedTask(t)).length],
             ["open", "Open", scopedTasks.filter(t => t.state === "Open").length],
             ["in_progress", "In Progress", scopedTasks.filter(t => t.state === "In Progress").length],
-            ["in_review", "Review / Revision", scopedTasks.filter(t => ["In Review", "In Revision"].includes(t.state)).length],
+            ["in_review", "In Review", scopedTasks.filter(t => t.state === "In Review").length],
+            ["in_revision", "Changes Requested", scopedTasks.filter(t => t.state === "In Revision").length],
             ["completed", "Finished", scopedTasks.filter(isCompletedTask).length],
           ] as const).map(([key, label, count]) => <button key={key} type="button"
             aria-pressed={taskStatusFilter === key} onClick={() => { setTaskStatusFilter(key); if (key === "completed" || key === "any") { setFocus("active"); setUrgency("all"); } setPage(1); }}>
@@ -741,8 +674,8 @@ export function TasksView({
                   </div>
                   <div className="w-full bg-subtle rounded-full h-1.5 overflow-hidden border border-border">
                     <div
-                      className={`h-full rounded-full transition-all duration-300 ${isCompletedTask(task) ? "bg-emerald-500" : (task.completion_percentage ?? 0) > 0 ? "bg-primary" : "bg-transparent"}`}
-                      style={{ width: `${Math.min(100, Math.max(0, task.completion_percentage ?? 0))}%` }}
+                      className={`h-full rounded-full origin-left transition-transform duration-300 ${isCompletedTask(task) ? "bg-emerald-500" : (task.completion_percentage ?? 0) > 0 ? "bg-primary" : "bg-transparent"}`}
+                      style={{ transform: `scaleX(${Math.min(100, Math.max(0, task.completion_percentage ?? 0))/100})` }}
                     />
                   </div>
                 </div>
@@ -774,7 +707,7 @@ export function TasksView({
                     <span>Submit</span>
                   </button>
                 )}
-                {userCanEdit && <button
+                {manage(task) && <button
                   type="button"
                   className="task-edit-button"
                   aria-label={`Edit ${task.title}`}
@@ -785,18 +718,18 @@ export function TasksView({
               key={task.id}
               t={task}
               onOpen={onOpenTask ? () => onOpenTask(task) : undefined}
-              onEdit={userCanEdit ? () => startEditingTask(task) : undefined}
+              onEdit={manage(task) ? () => startEditingTask(task) : undefined}
               people={people}
               updateTask={updateTask}
               assignTask={updateAssignee}
-              deleteTask={deleteTask}
-              editable={userCanEdit}
-              statusEditable={role !== "Team Member"}
+              deleteTask={role==="Admin" || projects.some(p=>p.id===task.project_id && p.leader_id===profileId) ? deleteTask : undefined}
+              editable={manage(task)}
+              statusEditable={manage(task) && (role==="Admin" || task.assignee_id!==profileId) && task.status!=="in_review" && task.status!=="in_revision"}
               canLogWork={canMemberLogWork(task)}
               workSubmitting={submitting}
               onLogWork={() => startProgressLog(task)}
               onDone={() => handleQuickCompleteTask(task)}
-              deadlineEditor={role === "Admin" ? <TaskDeadlineEditor task={task} role={role} notify={notify} onRefresh={refresh} /> : undefined}
+              deadlineEditor={role === "Admin" || (role==="Operations Lead"&&task.project_id&&task.assignee_id!==profileId) ? <TaskDeadlineEditor task={task} role={role} notify={notify} onRefresh={refresh} /> : undefined}
               onDragStart={() => {}}
             />
           ))
@@ -945,7 +878,7 @@ export function TasksView({
                   Project
                   <input
                     type="search"
-                    aria-label="Search projects"
+                    aria-label="Search projects" disabled={role!=="Admin"}
                     placeholder="Search active projects..."
                     value={editProjectSearch}
                     onChange={(event) => setEditProjectSearch(event.target.value)}
@@ -953,7 +886,7 @@ export function TasksView({
                   />
                   <select
                     aria-label="Project"
-                    value={editTaskForm.projectId}
+                    value={editTaskForm.projectId} disabled={role!=="Admin"}
                     onChange={(event) => setEditTaskForm({ ...editTaskForm, projectId: event.target.value })}
                     className="mt-1.5 h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground"
                   >
@@ -1012,14 +945,14 @@ export function TasksView({
                 <label className="block text-xs font-semibold text-foreground">
                   Status
                   <select
-                    value={editTaskForm.status}
+                    value={editTaskForm.status} disabled={(role!=="Admin" && editTaskForm.assigneeId===profileId) || ["in_review","in_revision"].includes(editingTask.status)}
                     onChange={(event) => setEditTaskForm({ ...editTaskForm, status: event.target.value })}
                     className="mt-1.5 h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground"
                   >
                     <option value="open">Open</option>
                     <option value="in_progress">In Progress</option>
                     <option value="in_review">In Review</option>
-                    <option value="in_revision">In Revision</option>
+                    {editingTask.status==="in_revision"&&<option value="in_revision">Changes requested</option>}
                     <option value="completed">Completed</option>
                     <option value="closed">Closed</option>
                     <option value="cancelled">Cancelled</option>
@@ -1029,7 +962,7 @@ export function TasksView({
                   Deadline
                   <input
                     type="date"
-                    value={editTaskForm.deadline}
+                    value={editTaskForm.deadline} disabled={role!=="Admin" && editTaskForm.assigneeId===profileId}
                     onChange={(event) => setEditTaskForm({ ...editTaskForm, deadline: event.target.value })}
                     className="mt-1.5 h-11 w-full rounded-xl border border-border px-3 text-sm font-semibold text-foreground"
                   />
@@ -1087,7 +1020,7 @@ export function TasksView({
                   >
                     <option value="In Progress">In Progress</option>
                     <option value="In Review">Submit for Review</option>
-                    <option value="In Revision">In Revision</option>
+
                     <option value="Completed">Completed</option>
                   </select>
                 </label>

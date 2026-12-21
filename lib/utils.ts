@@ -13,7 +13,7 @@ export async function updateTaskWithFallback(
   const initialUpdate = await supabase
     .from("tasks")
     .update(payload)
-    .eq("id", taskId);
+    .eq("id", taskId).select("id").single();
 
   if (!initialUpdate.error || !initialUpdate.error.message.toLowerCase().includes("completion_percentage")) {
     return initialUpdate;
@@ -25,7 +25,7 @@ export async function updateTaskWithFallback(
   return await supabase
     .from("tasks")
     .update(fallbackPayload)
-    .eq("id", taskId);
+    .eq("id", taskId).select("id").single();
 }
 
 /**
@@ -93,7 +93,7 @@ export function isProjectInRevision(project?: {
         rev.state &&
         rev.state !== "approved" &&
         rev.state !== "closed" &&
-        rev.state !== "completed",
+        rev.state !== "completed" && rev.state !== "cancelled",
     ),
   );
 
@@ -312,12 +312,12 @@ export function getAppRole(value: unknown): Role {
 
 /** Whether the given role can edit projects and tasks */
 export function canEdit(role: Role): boolean {
-  return role === "Admin" || role === "Project Leader";
+  return role === "Admin" || role === "Operations Lead" || role === "Project Leader";
 }
 
 /** Whether the given role can change task status */
 export function canChangeStatus(role: Role): boolean {
-  return role === "Admin" || role === "Project Leader" || role === "Team Member";
+  return role === "Admin" || role === "Operations Lead" || role === "Project Leader" || role === "Team Member";
 }
 
 /** Derive initials from a full name (e.g. "Danish R." → "DR") */

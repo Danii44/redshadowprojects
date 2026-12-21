@@ -1187,3 +1187,13 @@ button.studio-list-row:hover {
     background: var(--studio-hover);
   }
 }
+
+.studio-page-heading { flex-wrap:wrap; }
+.studio-page-heading > div:first-child { min-width:min(100%, 19rem); overflow-wrap:anywhere; }
+.studio-page-actions { max-width:100%; flex-wrap:wrap; }
+.studio-page-actions button { min-height:36px; }
+@media(max-width:639px){
+ .studio-page-actions { gap:8px; }
+ .studio-page-actions > div:first-child { margin-right:0; }
+ .studio-page-actions .studio-button { min-height:42px; }
+}

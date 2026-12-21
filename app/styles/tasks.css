@@ -207,7 +207,7 @@
   border-radius: 8px;
   font-size: 12px;
   font-weight: 600;
-  transition: all 0.15s ease;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
   cursor: pointer;
 }
 .task-progress-btn {
@@ -228,7 +228,7 @@
 .task-submit-btn:hover {
   background: rgba(52, 211, 153, 0.2);
 }
-.task-edit-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--studio-border); border-radius: 8px; color: var(--studio-text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.15s ease; }
+.task-edit-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 1px solid var(--studio-border); border-radius: 8px; color: var(--studio-text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease; }
 .task-edit-button:hover { background: var(--studio-subtle); color: var(--studio-text); }
 .task-list-title { min-width: 0; overflow-wrap: anywhere; }
 .task-list-title strong { display: block; color: var(--studio-text); font-size: 14px; font-weight: 600; }

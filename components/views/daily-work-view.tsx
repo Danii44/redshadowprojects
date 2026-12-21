@@ -16,11 +16,13 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { canReviewTask } from "@/lib/workflow";
 import type { Project, Role, Task, User } from "@/lib/types";
 import { getAppRole, getInitials, updateTaskWithFallback, syncProjectStatusOnTaskAssignment } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 
 interface DailyWorkViewProps {
+  onReviewDecision:(task:Task,state:"Completed"|"Open")=>Promise<void>;
   tasks: Task[];
   projects: Project[];
   people: User[];
@@ -47,6 +49,7 @@ interface LogEntry {
 }
 
 export function DailyWorkView({
+  onReviewDecision: handleReviewDecision,
   tasks,
   projects,
   people,
@@ -111,7 +114,7 @@ export function DailyWorkView({
   const canLogWork = (task: Task) =>
     (role === "Team Member"
       ? task.assignee_id === profileId || task.owner === userName
-      : task.created_by === profileId && task.assignee_id === profileId) &&
+      : !task.project_id && task.created_by === profileId && task.assignee_id === profileId) &&
     !["In Review", "Completed", "Closed", "Cancelled"].includes(task.state);
 
   // Active tasks assigned: review items stay visible so the member can see they are waiting for approval.
@@ -286,74 +289,6 @@ export function DailyWorkView({
         return bDate - aDate;
       });
   }, [people, role, selectedMemberFilter, tasks]);
-
-  const handleReviewDecision = async (task: Task, nextState: "Completed" | "Open") => {
-    if (!supabase) return;
-
-    const databaseState = nextState.toLowerCase();
-    const { error } = await updateTaskWithFallback(supabase, task.id, {
-      status: databaseState,
-      completion_percentage:
-        nextState === "Completed" ? 100 : task.completion_percentage ?? 60,
-      reviewed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    });
-
-    if (error) {
-      notify(`Could not update review status: ${error.message}`);
-      return;
-    }
-
-    if (task.assignee_id) {
-      const { error: notifError } = await supabase.from("notifications").insert({
-        user_id: task.assignee_id,
-        type: nextState === "Open" ? "task_rework" : "task_approved",
-        severity: nextState === "Open" ? "warning" : "success",
-        title:
-          nextState === "Open"
-            ? "Task returned for rework"
-            : "Task approved",
-        body:
-          nextState === "Open"
-            ? `"${task.title}" was sent back to Open. Please update it and resubmit for review.`
-            : `"${task.title}" was approved and marked complete. Great work!`,
-        entity_type: "task",
-        entity_id: String(task.id),
-        actor_id: profileId,
-      });
-
-      if (notifError) {
-        console.error(
-          nextState === "Open"
-            ? "Task rework notification failed:"
-            : "Task approval notification failed:",
-          notifError.message,
-        );
-      }
-    }
-
-    await supabase.from("task_comments").insert({
-      task_id: task.id,
-      author_id: profileId,
-      body: JSON.stringify({
-        type: "review_decision",
-        notes:
-          nextState === "Completed"
-            ? "Approved by admin and marked complete."
-            : "Returned to Open for rework by admin.",
-        completionPct: nextState === "Completed" ? 100 : task.completion_percentage ?? 60,
-        hoursSpent: 0,
-        blocker: null,
-      }),
-    });
-
-    notify(
-      nextState === "Completed"
-        ? "Task approved and marked complete"
-        : "Task sent back to Open for rework",
-    );
-    refresh();
-  };
 
   // Export Datasheet as CSV
   const exportDatasheetCSV = () => {
@@ -542,44 +477,13 @@ export function DailyWorkView({
 
     setSubmitting(true);
 
-    const payload = JSON.stringify({
-      type: "daily_progress",
-      notes: progressForm.notes.trim(),
-      completionPct: progressForm.completionPct,
-      hoursSpent: parseFloat(progressForm.hoursSpent) || 0,
-      blocker: progressForm.blocker.trim() || null,
+    const {error}=await supabase.rpc("log_task_progress",{
+      tid:loggingProgressTask.id,pct:progressForm.completionPct,hours:parseFloat(progressForm.hoursSpent)||0,
+      details:progressForm.notes.trim(),obstacle:progressForm.blocker.trim(),
+      submit_review:progressForm.taskState==="In Review",expected_at:loggingProgressTask.updated_at
     });
-
-    // Insert into daily_updates
-    await supabase.from("daily_updates").insert({
-      user_id: profileId,
-      project_id: loggingProgressTask.project_id || null,
-      summary: progressForm.notes.trim(),
-      blockers: progressForm.blocker.trim() || null,
-      next_steps: `Completion: ${progressForm.completionPct}%, Hours: ${progressForm.hoursSpent}h`,
-      update_date: new Date().toISOString().slice(0, 10),
-    });
-
-    // Insert into task_comments
-    await supabase.from("task_comments").insert({
-      task_id: loggingProgressTask.id,
-      author_id: profileId,
-      body: payload,
-    });
-
-    // Update task status and completion percentage
-    const databaseState = progressForm.taskState.toLowerCase().replaceAll(" ", "_");
-    const { error: taskError } = await updateTaskWithFallback(supabase, loggingProgressTask.id, {
-      completion_percentage: progressForm.completionPct,
-      blocked_reason: progressForm.blocker.trim() || null,
-      blocked_at: progressForm.blocker.trim() ? (loggingProgressTask.blocked_at || new Date().toISOString()) : null,
-      status: databaseState,
-      submitted_at: databaseState === "in_review" ? new Date().toISOString() : null,
-      updated_at: new Date().toISOString(),
-    });
-
     setSubmitting(false);
-    if (taskError) { notify(`Work log recorded, but task update failed: ${taskError.message}`); refresh(); return; }
+    if(error)return notify("Could not save progress: "+error.message);
     setLoggingProgressTask(null);
     setProgressForm({
       notes: "",
@@ -773,7 +677,7 @@ export function DailyWorkView({
                             Complete
                           </button>
                         )}
-                      {isManagerRole && task.state === "In Review" && (
+                      {canReviewTask(role,profileId,task,projects) && task.state === "In Review" && (
                         <>
                           <button
                             type="button"

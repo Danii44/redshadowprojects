@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   }
 
-  const supabase = createClient(url, publicKey);
+  const supabase = createClient(url, publicKey,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false}});
   const { data: authData } = await supabase.auth.getUser(token);
   if (!authData.user) {
     return NextResponse.json({ error: "Invalid session." }, { status: 401 });
@@ -24,25 +24,27 @@ export async function POST(request: Request) {
   const { data: profile } = await supabase
     .from("users")
     .select("id, role, name")
-    .eq("auth_user_id", authData.user.id)
+    .eq("auth_user_id", authData.user.id).eq("active",true)
     .single();
 
+  if(!profile)return NextResponse.json({error:"Active profile required."},{status:403});
   const userProfileId = profile?.id;
   const userRole = profile?.role;
   const userName = profile?.name || "Team Member";
 
-  const body = (await request.json()) as {
+  const body = (await request.json().catch(()=>({}))) as {
     messages?: Array<{ role: string; content: string }>;
     projectIdContext?: string;
   };
-  const { messages, projectIdContext } = body;
+  const { messages, projectIdContext } = body??{};
 
-  if (!messages || !Array.isArray(messages) || messages.length === 0) {
+  if (!body || !messages || !Array.isArray(messages) || messages.length === 0) {
     return NextResponse.json({ error: "No messages provided." }, { status: 400 });
   }
 
   const latestMessage = messages[messages.length - 1]?.content || "";
 
+  if(typeof latestMessage!=="string"||latestMessage.length>4000)return NextResponse.json({error:"Please shorten your request."},{status:400});
   try {
     const response = await runBuiltinStudioAgent({
       query: latestMessage,

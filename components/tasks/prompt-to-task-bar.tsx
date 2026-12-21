@@ -118,7 +118,7 @@ export function PromptToTaskBar({
           <span className="flex h-5 w-5 items-center justify-center rounded-lg bg-primary/15 text-primary">
             <Sparkles size={13} />
           </span>
-          <span>Prompt to Task (Auto Message Parser)</span>
+          <span>Quick task</span>
           <span className="text-[11px] font-normal text-muted-foreground hidden sm:inline">
             Paste any team update &amp; press Enter
           </span>
@@ -127,11 +127,11 @@ export function PromptToTaskBar({
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
             <input
-              ref={inputRef}
+              ref={inputRef} aria-label="Quick task"
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="e.g. Dani: working on 3D render for Nike due tomorrow..."
+              placeholder="Dani, 3D render tomorrow…"
               className="w-full rounded-xl border border-border bg-subtle px-3.5 py-2.5 text-xs sm:text-sm font-medium text-foreground placeholder:text-muted-foreground/70 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition"
               disabled={submitting}
             />

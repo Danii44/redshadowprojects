@@ -1,0 +1,220 @@
+.quality {
+  color: var(--foreground);
+  font-size: 14px;
+  max-width: 1200px;
+  margin: auto;
+  padding-bottom: 90px;
+  overflow-wrap: anywhere;
+}
+.quality h1 {
+  font-size: 26px;
+  font-weight: 700;
+}
+.quality h2 {
+  font-size: 22px;
+  font-weight: 650;
+}
+.quality h3 {
+  font-size: 16px;
+  font-weight: 650;
+}
+.qa-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.qa-line,
+.qa-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.qa-tools {
+  justify-content: flex-start;
+}
+.quality label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 0;
+  max-width: 100%;
+}
+.qa-tools label {
+  flex: 1;
+  min-width: min(100%, 160px);
+}
+.quality :is(input, textarea, select),
+.qa-btn {
+  font-size: 14px;
+  font-weight: 450;
+  min-height: 42px;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  padding: 9px 12px;
+  color: var(--foreground);
+}
+.quality small,
+.qa-muted {
+  display: block;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.qa-btn,
+.qa-back {
+  justify-self: start;
+  font-size: 13px;
+  font-weight: 600;
+}
+.qa-btn:hover,
+.qa-row:hover,
+.qa-person summary:hover {
+  background: var(--studio-subtle);
+}
+.qa-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.quality .qa-primary,
+.qa-btn[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+.qa-panel,
+.qa-info {
+  padding: 18px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 16px;
+  min-width: 0;
+}
+.qa-info {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+  gap: 16px;
+}
+.qa-check,
+.qa-row,
+.qa-person summary {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(125px, 1fr) minmax(160px, 1fr);
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  width: 100%;
+  padding: 12px 0;
+}
+.qa-check > div {
+  display: flex;
+  gap: 5px;
+}
+.qa-row + .qa-row,
+.qa-person + .qa-person,
+.qa-check + .qa-check {
+  border-top: 1px solid var(--border);
+}
+.qa-person summary {
+  grid-template-columns: minmax(140px, 1fr) minmax(0, 5fr);
+  cursor: pointer;
+}
+.qa-person summary > span:first-child:before {
+  content: "› ";
+  color: var(--primary);
+}
+.qa-person[open] summary > span:first-child:before {
+  content: "⌄ ";
+}
+.qa-stats {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.qa-details {
+  background: var(--studio-subtle);
+  border-radius: 10px;
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+}
+.quality summary {
+  cursor: pointer;
+}
+@media (max-width: 1120px) {
+  .qa-stats {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+@media (max-width: 680px) {
+  .qa-person summary,
+  .qa-row,
+  .qa-check {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .qa-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .qa-panel {
+    padding: 14px;
+  }
+}
+@media print {
+  body:has(.qa-sheet)
+    :is(
+      .qa-hide,
+      .workspace-sidebar,
+      .workspace-toolbar,
+      .skip-link,
+      [aria-label="Team workspace filter"],
+      .fixed
+    ) {
+    display: none !important;
+  }
+  body:has(.qa-sheet) main {
+    padding: 0 !important;
+  }
+  .quality,
+  .qa-panel,
+  .qa-info {
+    color: black;
+    background: white;
+    padding: 8px;
+    font-size: 11px;
+  }
+  .qa-stack {
+    gap: 8px;
+  }
+  .qa-check,
+  .qa-line {
+    break-inside: avoid;
+  }
+  .qa-sheet {
+    color: black;
+  }
+}
+
+.quality summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.quality .qa-line > div {
+  min-width: 0;
+}
+.qa-panel .qa-line:has(> label) {
+  align-items: end;
+}
+.qa-tools label {
+  min-width: 0;
+}
+@media (max-width: 680px) {
+  .qa-tools label {
+    flex-basis: 100%;
+  }
+}

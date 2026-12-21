@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, FileText, Send } from "lucide-react";
 import type { Role, Task } from "@/lib/types";
-import { getInitials, updateTaskWithFallback } from "@/lib/utils";
+import { getInitials } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 
 interface DailyProgressWidgetProps {
@@ -30,7 +30,6 @@ export function DailyProgressWidget({
   role,
   tasks,
   profileId,
-  userName,
   notify,
   onRefresh,
 }: DailyProgressWidgetProps) {
@@ -48,8 +47,8 @@ export function DailyProgressWidget({
   // Filter tasks visible for logging progress
   const userTasks = tasks.filter(
     (t) =>
-      (role !== "Team Member" || t.assignee_id === profileId || t.owner === userName) &&
-      !["Completed", "Closed", "Cancelled"].includes(t.state),
+      t.assignee_id === profileId &&
+      !["In Review","Completed", "Closed", "Cancelled"].includes(t.state),
   );
 
   const fetchLogs = useCallback(async () => {
@@ -135,48 +134,13 @@ export function DailyProgressWidget({
     if (!supabase || !selectedTaskId) return;
     setSubmitting(true);
 
-    const payload = JSON.stringify({
-      type: "daily_progress",
-      notes: notes.trim(),
-      completionPct,
-      hoursSpent: parseFloat(hoursSpent) || 0,
-      blocker: blocker.trim() || null,
+    const target = userTasks.find(t=>t.id===selectedTaskId);
+    const {error}=await supabase.rpc("log_task_progress",{
+      tid:selectedTaskId,pct:completionPct,hours:parseFloat(hoursSpent)||0,details:notes.trim(),obstacle:blocker.trim(),
+      submit_review:taskState==="In Review",expected_at:target?.updated_at
     });
-
-    const targetTask = userTasks.find((t) => String(t.id) === selectedTaskId);
-
-    // 1. Insert into daily_updates table
-    await supabase.from("daily_updates").insert({
-      user_id: profileId,
-      project_id: targetTask?.project_id || null,
-      summary: notes.trim(),
-      blockers: blocker.trim() || null,
-      next_steps: `Completion: ${completionPct}%, Hours spent: ${hoursSpent}h`,
-      update_date: new Date().toISOString().slice(0, 10),
-    });
-
-    // 2. Insert comment log into task_comments
-    const { error: commentErr } = await supabase.from("task_comments").insert({
-      task_id: selectedTaskId,
-      author_id: profileId,
-      body: payload,
-    });
-
-    if (commentErr) {
-      setSubmitting(false);
-      return notify(commentErr.message);
-    }
-
-    // 2. Update task completion and status
-    const databaseState = taskState.toLowerCase().replaceAll(" ", "_");
-    await updateTaskWithFallback(supabase, selectedTaskId, {
-      completion_percentage: completionPct,
-      status: databaseState,
-      submitted_at: databaseState === "in_review" ? new Date().toISOString() : null,
-      updated_at: new Date().toISOString(),
-    });
-
     setSubmitting(false);
+    if(error)return notify("Could not save progress: "+error.message);
     setNotes("");
     setBlocker("");
     notify("Daily task progress logged successfully!");
@@ -237,8 +201,8 @@ export function DailyProgressWidget({
               >
                 <option value="In Progress">In Progress</option>
                 <option value="In Review">Submit for Review</option>
-                <option value="In Revision">In Revision</option>
-                <option value="Completed">Completed</option>
+
+
               </select>
             </div>
 

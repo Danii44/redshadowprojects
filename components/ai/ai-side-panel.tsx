@@ -1,13 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import {
-  Bot,
-  X,
-  Send,
-  Loader2,
-  Trash2,
-} from "lucide-react";
+import { Bot, X, Send, Loader2, Trash2 } from "lucide-react";
 import type { Project, Task } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 import { AIActionCard, type ProposedAction } from "./ai-action-card";
@@ -47,11 +41,12 @@ export function AISidePanel({
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const follow = useRef(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      if (follow.current) messagesEndRef.current?.scrollIntoView({ block:"nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
     }
   }, [open, messages, loading]);
 
@@ -78,7 +73,10 @@ export function AISidePanel({
         });
 
         if (!res.ok) return;
-        const data = (await res.json()) as { text?: string; proposedAction?: ProposedAction | null };
+        const data = (await res.json()) as {
+          text?: string;
+          proposedAction?: ProposedAction | null;
+        };
         if (mounted && data.text) {
           setMessages([
             {
@@ -114,6 +112,7 @@ export function AISidePanel({
         timestamp: nowTime,
       };
 
+      follow.current=true;
       setMessages((prev) => [...prev, userMessage]);
       setInput("");
       setLoading(true);
@@ -138,8 +137,13 @@ export function AISidePanel({
           }),
         });
 
-        const data = (await res.json()) as { error?: string; text?: string; proposedAction?: ProposedAction | null };
-        if (!res.ok) throw new Error(data.error || "Failed to receive AI response.");
+        const data = (await res.json()) as {
+          error?: string;
+          text?: string;
+          proposedAction?: ProposedAction | null;
+        };
+        if (!res.ok)
+          throw new Error(data.error || "Failed to receive AI response.");
 
         const assistantTime = Date.now();
         const assistantMessage: Message = {
@@ -151,7 +155,8 @@ export function AISidePanel({
         };
         setMessages((prev) => [...prev, assistantMessage]);
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Error connecting to AI";
+        const msg =
+          err instanceof Error ? err.message : "Error connecting to AI";
         const errorTime = Date.now();
         setMessages((prev) => [
           ...prev,
@@ -170,12 +175,14 @@ export function AISidePanel({
   );
 
   const handleActionExecuted = useCallback(
-    (message: string) => {
+    (message: string, id: string) => {
       notify(message);
       onRefresh?.();
       const actionTime = Date.now();
       setMessages((prev) => [
-        ...prev,
+        ...prev.map((item) =>
+          item.id === id ? { ...item, proposedAction: null } : item,
+        ),
         {
           id: `system-${actionTime}`,
           role: "assistant",
@@ -190,16 +197,27 @@ export function AISidePanel({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-border bg-[#14151a] shadow-2xl animate-in slide-in-from-right duration-200">
+    <div
+      role="dialog"
+      aria-label="Studio assistant"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onClose();
+      }}
+      className="fixed bottom-4 right-4 z-50 flex h-[min(40rem,calc(100dvh-2rem))] w-[min(26rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-2xl motion-safe:animate-in motion-safe:slide-in-from-right duration-200"
+    >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-border px-4 py-3 bg-[#1b1d24]">
+      <div className="flex items-center justify-between border-b border-border px-4 py-3 bg-subtle">
         <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#7c6af2]/20 text-[#7c6af2]">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/20 text-primary">
             <Bot size={16} />
           </div>
           <div>
-            <h3 className="text-xs font-bold text-foreground">AI Project Coordinator</h3>
-            <span className="text-[10px] text-muted-foreground">Workspace Scoped</span>
+            <h3 className="text-xs font-bold text-foreground">
+              AI Project Coordinator
+            </h3>
+            <span className="text-[10px] text-muted-foreground">
+              Workspace Scoped
+            </span>
           </div>
         </div>
 
@@ -215,14 +233,14 @@ export function AISidePanel({
                 },
               ])
             }
-            className="rounded-lg p-1.5 text-muted-foreground hover:bg-[#262933] hover:text-foreground cursor-pointer"
+            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
             title="Clear chat"
           >
             <Trash2 size={13} />
           </button>
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-muted-foreground hover:bg-[#262933] hover:text-foreground cursor-pointer"
+            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
             title="Close panel"
           >
             <X size={15} />
@@ -231,32 +249,39 @@ export function AISidePanel({
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#0e0f13]">
+      <div onScroll={event=>{const el=event.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<72}} className="flex-1 overflow-y-auto overscroll-contain p-3.5 space-y-3 bg-background">
         {messages.map((m) => {
           const isUser = m.role === "user";
           return (
-            <div key={m.id} className={`flex gap-2.5 ${isUser ? "justify-end" : "justify-start"}`}>
+            <div
+              key={m.id}
+              className={`flex gap-2.5 ${isUser ? "justify-end" : "justify-start"}`}
+            >
               {!isUser && (
-                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#7c6af2]/20 text-[#7c6af2] mt-0.5">
+                <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary/20 text-primary mt-0.5">
                   <Bot size={13} />
                 </div>
               )}
               <div
                 className={`max-w-[85%] rounded-xl px-3 py-2 text-xs leading-relaxed ${
                   isUser
-                    ? "bg-[#7c6af2] text-white font-medium"
-                    : "border border-border bg-[#1b1d24] text-foreground"
+                    ? "bg-primary text-white font-medium"
+                    : "border border-border bg-subtle text-foreground"
                 }`}
               >
                 <div className="whitespace-pre-wrap">{m.content}</div>
                 {m.proposedAction && (
                   <AIActionCard
                     action={m.proposedAction}
-                    onExecuted={handleActionExecuted}
+                    onExecuted={(message) =>
+                      handleActionExecuted(message, m.id)
+                    }
                     onDismiss={() => {
                       setMessages((prev) =>
                         prev.map((item) =>
-                          item.id === m.id ? { ...item, proposedAction: null } : item,
+                          item.id === m.id
+                            ? { ...item, proposedAction: null }
+                            : item,
                         ),
                       );
                     }}
@@ -268,8 +293,8 @@ export function AISidePanel({
         })}
 
         {loading && (
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-[#1b1d24] p-2.5 text-xs text-muted-foreground">
-            <Loader2 size={13} className="animate-spin text-[#7c6af2]" />
+          <div className="flex items-center gap-2 rounded-xl border border-border bg-subtle p-2.5 text-xs text-muted-foreground">
+            <Loader2 size={13} className="animate-spin text-primary" />
             <span>Analyzing workspace...</span>
           </div>
         )}
@@ -277,7 +302,7 @@ export function AISidePanel({
       </div>
 
       {/* Input */}
-      <div className="border-t border-border bg-[#14151a] p-3">
+      <div className="border-t border-border bg-card p-3">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -289,14 +314,15 @@ export function AISidePanel({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask about project deadlines or tasks..."
+            aria-label="Ask the studio assistant"
+            placeholder="Try “mere tasks” or “task banao…”"
             disabled={loading}
-            className="flex-1 rounded-lg border border-border bg-[#1b1d24] px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-[#7c6af2]"
+            className="flex-1 rounded-lg border border-border bg-subtle px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-primary"
           />
           <button
             type="submit"
             disabled={!input.trim() || loading}
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#7c6af2] text-white hover:bg-[#6b58e3] cursor-pointer disabled:opacity-40"
+            className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-white hover:bg-[#6b58e3] cursor-pointer disabled:opacity-40"
           >
             <Send size={13} />
           </button>

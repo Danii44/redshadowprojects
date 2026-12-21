@@ -2,11 +2,15 @@
 
 import React, { useState } from "react";
 import { Sidebar } from "@/components/sidebar";
+import { useWorkspaceView } from "@/hooks/use-workspace-view";
+import dynamic from "next/dynamic";
+import { CommandPalette } from "@/components/command-palette";
 import { Header } from "@/components/header";
 import { Dashboard } from "@/components/views/dashboard";
 import { ProjectsView } from "@/components/views/projects-view";
+import { CalendarView } from "@/components/views/calendar-view";
 import { TasksView } from "@/components/views/tasks-view";
-import type { Project, Task, View, Role, User } from "@/lib/types";
+import type { Project, Task, Role, User } from "@/lib/types";
 
 const mockProjects = [
   {
@@ -72,7 +76,8 @@ const mockProjects = [
     deadline: "2026-11-05",
     completion_percentage: 85,
     project_type: "Branding",
-    description: "Comprehensive logo, typography, color palette and brand guide.",
+    description:
+      "Comprehensive logo, typography, color palette and brand guide.",
   },
 ] as unknown as Project[];
 
@@ -132,33 +137,79 @@ const mockTasks = [
 ] as unknown as Task[];
 
 const mockPeople: User[] = [
-  { id: "user-1", name: "Alex Mercer", email: "alex@redshadow.design", role: "admin", active: true },
-  { id: "user-2", name: "Sarah Chen", email: "sarah@redshadow.design", role: "project_leader", active: true },
-  { id: "user-3", name: "David Miller", email: "david@redshadow.design", role: "team_member", active: true },
+  {
+    id: "user-1",
+    name: "Alex Mercer",
+    email: "alex@redshadow.design",
+    role: "admin",
+    active: true,
+  },
+  {
+    id: "user-2",
+    name: "Sarah Chen",
+    email: "sarah@redshadow.design",
+    role: "project_leader",
+    active: true,
+  },
+  {
+    id: "user-3",
+    name: "David Miller",
+    email: "david@redshadow.design",
+    role: "team_member",
+    active: true,
+  },
 ];
 
-export default function PreviewPage() {
-  const [view, setView] = useState<View>("Dashboard");
+export default dynamic(() => Promise.resolve(PreviewPage), { ssr: false });
+
+function PreviewPage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [view, setView] = useWorkspaceView("Admin", "preview", () => {
+    setMenuOpen(false);
+    setPalette(false);
+  });
+  const [projectId, pickProject] = useState<string | null>(null);
+  const showProject = (id: string) => {
+    pickProject(id);
+    setView("Projects");
+  };
   const [role] = useState<Role>("Admin");
 
   return (
-    <div className="relative flex min-h-screen w-full bg-[var(--color-dashboard-bg,#0E0F13)] text-[var(--color-dashboard-text,#F2F2F3)] font-sans selection:bg-[#7C6AF2]/30 selection:text-white">
+    <div className="relative min-h-screen w-full bg-background text-foreground">
+      <CommandPalette
+        open={palette}
+        onOpenChange={setPalette}
+        projects={mockProjects}
+        tasks={mockTasks}
+        onNavigate={setView}
+        onSelectProject={showProject}
+        onOpenTask={() => setView("Tasks")}
+      />
+      {menuOpen && (
+        <button
+          aria-label="Dismiss menu"
+          className="fixed inset-0 z-30 bg-black/30 lg:hidden"
+          onClick={() => setMenuOpen(false)}
+        />
+      )}
       <Sidebar
         view={view}
         setView={setView}
         role={role}
         userName="Alex Mercer"
         notifications={[]}
-        menuOpen={false}
-        setMenuOpen={() => {}}
+        menuOpen={menuOpen}
+        setMenuOpen={setMenuOpen}
         setAccountPanel={() => {}}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
       />
 
       <div
-        className={`flex-1 flex flex-col min-h-screen transition-all duration-200 ease-out ${
+        className={`min-w-0 min-h-screen ${
           sidebarCollapsed ? "lg:pl-[68px]" : "lg:pl-[232px]"
         }`}
       >
@@ -171,18 +222,29 @@ export default function PreviewPage() {
           tasks={mockTasks}
           people={mockPeople}
           notifications={[]}
-          menuOpen={false}
-          setMenuOpen={() => {}}
+          menuOpen={menuOpen}
+          setMenuOpen={setMenuOpen}
           setAccountPanel={() => {}}
           setView={setView}
-          onProject={() => {}}
-          onTask={() => {}}
-          onOpenCmdk={() => {}}
+          onProject={showProject}
+          onTask={() => setView("Tasks")}
+          onOpenCmdk={() => setPalette(true)}
           onToggleAi={() => {}}
         />
 
-        <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          {view === "Tasks" ? (
+        <main
+          key={view}
+          className="workspace-content workspace-view min-w-0 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6"
+        >
+          {view === "Calendar" ? (
+            <CalendarView
+              preview
+              projects={mockProjects}
+              tasks={mockTasks}
+              onSelectProject={showProject}
+              onTasks={() => setView("Tasks")}
+            />
+          ) : view === "Tasks" ? (
             <TasksView
               tasks={mockTasks}
               projects={mockProjects}
@@ -195,6 +257,8 @@ export default function PreviewPage() {
             />
           ) : view === "Projects" ? (
             <ProjectsView
+              initialProjectId={projectId}
+              onClearInitialProject={() => pickProject(null)}
               projects={mockProjects}
               teams={[]}
               teamMembers={[]}

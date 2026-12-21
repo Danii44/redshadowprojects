@@ -54,6 +54,7 @@ export function AIActionCard({ action, onExecuted, onDismiss }: AIActionCardProp
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
+          confirmed: true,
           actionType: action.type,
           payload: action,
         }),

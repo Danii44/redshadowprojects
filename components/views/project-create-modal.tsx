@@ -1,7 +1,8 @@
+import { ProjectDepartment } from "./project-department";
 import { Modal } from "@/components/ui/modal";
 import React from "react";
 import { X } from "lucide-react";
-import type { User } from "@/lib/types";
+import type { Team, User } from "@/lib/types";
 
 export interface ProjectCreateFormState {
   name: string;
@@ -9,6 +10,7 @@ export interface ProjectCreateFormState {
   client: string;
   type: string;
   projectType: "fixed_deadline" | "hourly_ongoing";
+  teamId: string;
   leaderId: string;
   startDate: string;
   deadlineDate: string;
@@ -30,6 +32,7 @@ interface ProjectCreateModalProps {
   setIsCustomCategory: (value: boolean) => void;
   customCategoryInput: string;
   setCustomCategoryInput: (value: string) => void;
+  teams: Team[];
   people: User[];
   savingProject: boolean;
   canViewClient?: boolean;
@@ -46,6 +49,7 @@ export function ProjectCreateModal({
   setIsCustomCategory,
   customCategoryInput,
   setCustomCategoryInput,
+  teams,
   people,
   savingProject,
   canViewClient = false,
@@ -158,6 +162,7 @@ export function ProjectCreateModal({
               </label>
             )}
 
+            <ProjectDepartment teams={teams} value={projectForm.teamId} onChange={teamId => setProjectForm(current => ({ ...current, teamId }))} />
             <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Project Leader
               <select

@@ -123,7 +123,7 @@ table {
 @keyframes drawer-appear {
   from {
     opacity: 0;
-    transform: translateX(2rem);
+    transform: translateX(20px);
   }
 
   to {

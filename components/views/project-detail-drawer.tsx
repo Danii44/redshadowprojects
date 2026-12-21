@@ -1,3 +1,4 @@
+import { ProjectDepartment } from "./project-department";
 import { Modal } from "@/components/ui/modal";
 import React from "react";
 import { Edit2, Eye, Trash2, Users, X } from "lucide-react";
@@ -15,11 +16,13 @@ export interface ProjectEditFormState {
   status: string;
   description: string;
   requirements: string;
+  teamId: string;
   internal_notes: string;
 }
 
 interface ProjectDetailDrawerProps {
   project: Project;
+  reviewLinks?: React.ReactNode;
   role: Role;
   people: User[];
   teams: Team[];
@@ -42,7 +45,7 @@ interface ProjectDetailDrawerProps {
 }
 
 export function ProjectDetailDrawer({
-  project,
+  project,reviewLinks,
   role,
   people,
   teams,
@@ -73,7 +76,7 @@ export function ProjectDetailDrawer({
                 {project.name}
               </h2>
               <p className="text-xs font-semibold text-muted-foreground mt-1">
-                Led by {project.leader || "Unassigned"}{canViewClient ? ` · ${project.client || "Internal"}` : ""}
+                {project.leader ? "Led by "+project.leader : "No project leader assigned"}{canViewClient ? ` · ${project.client || "Internal"}` : ""}
               </p>
             </div>
             <button
@@ -160,7 +163,7 @@ export function ProjectDetailDrawer({
                       Deadline
                     </p>
                     <p className="mt-1 font-semibold text-foreground">
-                      {project.due || "No deadline"}
+                      {project.due || (project.deadline ? new Date(project.deadline).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}) : "No deadline")}
                     </p>
                   </div>
                 )}
@@ -220,6 +223,7 @@ export function ProjectDetailDrawer({
                 )}
               </div>
 
+              {reviewLinks}
               {project.description && (
                 <div>
                   <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
@@ -338,6 +342,7 @@ export function ProjectDetailDrawer({
                     />
                   </label>
 
+                  <ProjectDepartment teams={teams} value={editForm.teamId} onChange={teamId => setEditForm(current => ({ ...current, teamId }))} />
                   {canViewClient && (
                     <label className="text-xs font-semibold text-muted-foreground">
                       Client

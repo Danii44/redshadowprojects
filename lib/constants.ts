@@ -1,4 +1,5 @@
 import {
+  ClipboardCheck,
   Bell,
   CalendarCheck,
   Command,
@@ -45,6 +46,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Daily Work", icon: CalendarCheck },
   { label: "Calendar", icon: CalendarDays },
   { label: "AI Assistant", icon: Bot },
+  { label: "Quality", icon: ClipboardCheck },
   { label: "Revisions", icon: FileClock },
   { label: "Team", icon: Users, group: true },
   { label: "Notifications", icon: Bell },
@@ -54,6 +56,7 @@ export const NAV_ITEMS: NavItem[] = [
 
 /** Which views are visible to each role */
 export const VISIBLE_VIEWS_BY_ROLE: Record<Role, View[]> = {
+  "Operations Lead":["Dashboard","Projects","Tasks","My Tasks","Daily Work","Calendar","AI Assistant","Revisions","Quality","Team","Notifications","Reports"],
   Admin: [
     "My Tasks", "Calendar", "Reports",
     "Dashboard",
@@ -61,6 +64,7 @@ export const VISIBLE_VIEWS_BY_ROLE: Record<Role, View[]> = {
     "Tasks",
     "Daily Work",
     "AI Assistant",
+    "Quality",
     "Revisions",
     "Team",
     "Notifications",
@@ -73,6 +77,7 @@ export const VISIBLE_VIEWS_BY_ROLE: Record<Role, View[]> = {
     "Tasks",
     "Daily Work",
     "AI Assistant",
+    "Quality",
     "Revisions",
     "Team",
     "Notifications",
@@ -83,6 +88,7 @@ export const VISIBLE_VIEWS_BY_ROLE: Record<Role, View[]> = {
     "My Work",
     "Projects",
     "Calendar",
+    "Quality",
     "Revisions",
     "AI Assistant",
     "Notifications",

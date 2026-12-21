@@ -1,4 +1,6 @@
 "use client";
+import type {ReviewLink} from "@/components/views/project-reviews";
+import { canReviewTask } from "@/lib/workflow";
 import "./task-side-panel.css";
 import { useEffect, useState } from "react";
 import { X, MessageSquare } from "lucide-react";
@@ -9,7 +11,8 @@ import type { Task, Project, Role, User } from "@/lib/types";
 
 interface Activity { id: string; author_id: string; body: string; created_at: string }
 
-export function TaskSidePanel({ task, projects, people, profileId, role, onClose, updateTask, notify, onRefresh, onReviewDecision }: {
+export function TaskSidePanel({openProject,openReviews, task, projects, people, profileId, role, onClose, updateTask, notify, onRefresh, onReviewDecision }: {
+  openProject?:(id:string)=>void; openReviews?:(link:ReviewLink)=>void;
   task: Task; projects: Project[]; people: User[]; profileId: string; role: Role;
   onClose: () => void; updateTask: (id: string | number, state: string) => void;
   notify: (message: string) => void; onRefresh: () => void;
@@ -44,16 +47,18 @@ export function TaskSidePanel({ task, projects, people, profileId, role, onClose
       <header className="task-side-header"><div><p className="studio-eyebrow">Task details</p><h2>{task.title}</h2><p className="studio-meta">{task.project || "General work"}</p></div>
         <button className="studio-icon-button" aria-label="Close task details" onClick={onClose}><X size={20}/></button></header>
       <div className="task-side-body">
+        <div className="flex flex-wrap gap-2">{task.project_id&&openProject&&<button className="studio-button" onClick={()=>openProject(task.project_id!)}>Open project</button>}{openReviews&&["in_review","in_revision"].includes(task.status)&&<button className="studio-button" onClick={()=>openReviews({projectId:task.project_id??"",tab:"task",taskId:task.id})}>Review & feedback</button>}</div>
         <section aria-label="Recorded progress"><h3>Recorded progress</h3>
           {typeof task.completion_percentage === "number" && Number.isFinite(task.completion_percentage) ? <div className="task-side-progress"><strong>{Math.max(0, Math.min(100, task.completion_percentage))}%</strong><progress aria-label="Recorded task completion" value={Math.max(0, Math.min(100, task.completion_percentage))} max={100}/></div> : <p className="studio-meta">No progress recorded yet.</p>}
           {task.submitted_at && <p className="studio-meta mt-2">Submitted {new Date(task.submitted_at).toLocaleString()}</p>}
           {task.reviewed_at && <p className="studio-meta mt-2">Reviewed {new Date(task.reviewed_at).toLocaleString()}</p>}
         </section>
+        {task.review_note && <section><h3>Review feedback</h3><p className="task-description">{task.review_note}</p></section>}
         {task.description && <section><h3>Description</h3><p className="task-description">{task.description}</p></section>}
         {task.blocked_reason && <section><h3>Blocker</h3><p className="task-description">{task.blocked_reason}</p></section>}
         <section aria-label="Task actions"><h3>Assignment & progress</h3>
           <TasksView key={task.id} detailOnly tasks={[task]} projects={projects} people={people} profileId={profileId} role={role} updateTask={updateTask} notify={notify} onRefresh={onRefresh}/>
-          {role !== "Team Member" && task.state === "In Review" && <div className="task-side-review">
+          {canReviewTask(role,profileId,task,projects) && task.state === "In Review" && <div className="task-side-review">
             <button className="studio-button studio-button--primary" disabled={reviewing} onClick={() => void review("Completed")}>Approve</button>
             <button className="studio-button" disabled={reviewing} onClick={() => void review("Open")}>Request changes</button>
           </div>}

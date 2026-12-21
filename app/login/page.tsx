@@ -90,7 +90,7 @@ export default function Login() {
               required
               type="email"
               name="email"
-              autoComplete="username"
+              spellCheck={false} autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="mt-2 h-12 w-full rounded-xl border border-border px-4 outline-none focus:border-red focus:ring-4 focus:ring-red-border text-foreground"

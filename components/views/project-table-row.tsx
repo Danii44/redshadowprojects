@@ -161,7 +161,7 @@ export function ProjectTableRow({
             aria-label={`Select ${project.name}`}
             checked={selected}
             onChange={() => onToggleSelect(project.id)}
-            className="rounded border-border text-[#7C6AF2] focus:ring-[#7C6AF2]"
+            className="rounded border-border text-primary focus:ring-primary"
           />
         </td>
       )}
@@ -209,7 +209,7 @@ export function ProjectTableRow({
         <td className={`py-3 ${!canEditProject && !visibleColumns.client && !visibleColumns.category ? "pl-4 pr-3" : "px-3"}`}>
           <button
             onClick={() => onOpenDetail(project, "overview")}
-            className="text-left group cursor-pointer"
+            className="project-title-button text-left group cursor-pointer"
           >
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
@@ -217,7 +217,7 @@ export function ProjectTableRow({
                   className="h-2.5 w-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: getProjectTheme(project.id).hex }}
                 />
-                <span className="font-semibold text-foreground group-hover:text-[#7C6AF2] transition text-sm">
+                <span className="font-semibold text-foreground group-hover:text-primary transition text-sm">
                   {project.name}
                 </span>
                 {project.code && (
@@ -232,6 +232,10 @@ export function ProjectTableRow({
                 </span>
               )}
             </div>
+          <span className="mt-1 flex flex-wrap gap-x-2 text-xs text-secondary-foreground sm:hidden">
+              {visibleColumns.status && <span>{projectStatusLabel(project.status)}</span>}
+              {visibleColumns.deadline && <span className={deadlineAlert?"text-red":""}>{dueDate ? dueDate.toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}) : "No deadline"}</span>}
+            </span>
           </button>
         </td>
       )}
@@ -358,7 +362,7 @@ export function ProjectTableRow({
                   aria-label={`Edit project leader: ${project.leader || "Unassigned"}`}
                   aria-expanded={editingField === "leader"}
                   onClick={() => setEditingField(editingField === "leader" ? null : "leader")}
-                  className="project-cell-trigger text-xs font-semibold hover:text-[#7C6AF2]"
+                  className="project-cell-trigger text-xs font-semibold hover:text-primary"
                 >
                   {project.leader || "Unassigned"}
                   <Edit2 size={11} aria-hidden="true" />

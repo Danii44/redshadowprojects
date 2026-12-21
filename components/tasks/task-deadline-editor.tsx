@@ -20,11 +20,11 @@ export function TaskDeadlineEditor({ task, role, notify, onRefresh }: {
   const [deadline, setDeadline] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  if (role !== "Admin") return null;
+  if ((role !== "Admin" && !(role==="Operations Lead" && task.project_id))) return null;
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (saving || role !== "Admin") return;
+    if (saving || (role !== "Admin" && !(role==="Operations Lead" && task.project_id))) return;
     if (!supabase) { setError("Database connection is unavailable."); return; }
     const date = deadline ? new Date(deadline) : null;
     if (date && !Number.isFinite(date.getTime())) { setError("Enter a valid deadline."); return; }

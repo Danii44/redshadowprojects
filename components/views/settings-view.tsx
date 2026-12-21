@@ -1,13 +1,24 @@
 import { Modal } from "@/components/ui/modal";
 import React, { useEffect, useState } from "react";
-import { Edit2, KeyRound, Plus, Trash2, Users, X } from "lucide-react";
+import { Edit2, KeyRound, Plus, Search, Trash2, UserCheck, UserX, Users, X } from "lucide-react";
 import { Pill } from "@/components/ui/pill";
 import type { Project, Role, Task, User } from "@/lib/types";
 import { getInitials } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 
+function TemporaryPassword({value}:{value?:string}) {
+  const [shown,setShown]=useState(false);
+  if(!value)return <span>Not provided</span>;
+  return <span className="inline-flex max-w-full flex-wrap items-center gap-2">
+    <span className="break-all" aria-live="polite">{shown?value:"••••••••"}</span>
+    <button type="button" aria-pressed={shown} className="min-h-9 px-2 underline underline-offset-4" onClick={()=>setShown(!shown)}>{shown?"Hide":"Reveal"} password</button>
+  </span>;
+}
+
 interface SettingsViewProps {
   section?: "Team" | "Settings";
+  onMessage?: (id:string)=>void;
+  selfId?: string;
   onOpenTeam?: () => void;
   people: User[];
   projects?: Project[];
@@ -76,7 +87,7 @@ interface TeamMemberRecord {
 
 export function SettingsView({
   section = "Team",
-  onOpenTeam,
+  onOpenTeam, onMessage, selfId,
   people,
   projects = [],
   tasks = [],
@@ -84,7 +95,14 @@ export function SettingsView({
   notify,
   onRefresh,
 }: SettingsViewProps) {
-  const members = people;
+  // Full directory incl. inactive accounts (the workspace hook only loads active ones)
+  const [directory, setDirectory] = useState<User[]>([]);
+  const allUsers = currentUserRole==="Admin" && directory.length ? directory : people;
+  const members = allUsers.filter((u) => u.active !== false);
+  const inactiveMembers = allUsers.filter((u) => u.active === false);
+  const [peopleFilter, setPeopleFilter] = useState<"active" | "inactive">("active");
+  const [peopleSearch, setPeopleSearch] = useState("");
+  const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
   const [teamTab, setTeamTab] = useState<"people" | "departments">("people");
   const [teams, setTeams] = useState<TeamRecord[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMemberRecord[]>([]);
@@ -111,7 +129,6 @@ export function SettingsView({
   });
 
   const [teamForm, setTeamForm] = useState({ name: "", leaderId: "" });
-  const [assignment, setAssignment] = useState({ teamId: "", userId: "" });
   const [submitting, setSubmitting] = useState(false);
   const [resettingMemberId, setResettingMemberId] = useState<string | null>(null);
   const [createdUserInfo, setCreatedUserInfo] = useState<{
@@ -142,7 +159,99 @@ export function SettingsView({
       setTeamMembers(memberResult.data ?? []);
       setTeamMembershipsLoaded(true);
     });
-  }, []);
+  }, [people]);
+
+  useEffect(()=>{
+    if (!supabase || currentUserRole!=="Admin") return;
+    supabase
+      .from("users")
+      .select("id,name,email,role,active,avatar_url,auth_user_id")
+      .order("name")
+      .then(({ data }) => {
+        if (data) setDirectory(data as User[]);
+      });
+  }, [people,currentUserRole]);
+
+  const departmentOf = (userId: string) =>
+    teams.find((team) =>
+      teamMembers.some((m) => m.user_id === userId && m.team_id === team.id),
+    );
+
+  const setMemberActive = async (member: User, active: boolean) => {
+    if (!supabase) return;
+    if (!member.email) return notify("Add an email to this member first (Edit).");
+    if (
+      !active &&
+      !window.confirm(
+        `Deactivate ${member.name}? They can no longer sign in, but their projects and history stay. You can reactivate them any time.`,
+      )
+    )
+      return;
+    setStatusBusyId(member.id);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const response = await fetch("/api/admin/users", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionData.session?.access_token ?? ""}`,
+      },
+      body: JSON.stringify({
+        action: "update-member",
+        profileId: member.id,
+        name: member.name,
+        email: member.email,
+        role: member.role,
+        active,
+      }),
+    });
+    const result = (await response.json()) as { error?: string };
+    setStatusBusyId(null);
+    if (!response.ok) return notify(result.error || "Could not update member status");
+    setDirectory((items) =>
+      items.map((u) => (u.id === member.id ? { ...u, active } : u)),
+    );
+    notify(active ? `${member.name} reactivated` : `${member.name} deactivated`);
+    refresh();
+  };
+
+  const changeDepartment = async (userId: string, teamId: string) => {
+    if (!supabase) return;
+    const { error: removeError } = await supabase
+      .from("team_members")
+      .delete()
+      .eq("user_id", userId);
+    if (removeError) return notify(removeError.message);
+    let added: TeamMemberRecord | null = null;
+    if (teamId) {
+      const { data, error } = await supabase
+        .from("team_members")
+        .insert({ team_id: teamId, user_id: userId })
+        .select()
+        .single();
+      if (error) return notify(error.message);
+      added = data;
+    }
+    setTeamMembers((items) => [
+      ...items.filter((item) => item.user_id !== userId),
+      ...(added ? [added] : []),
+    ]);
+    notify(teamId ? "Department updated" : "Removed from department");
+    onRefresh?.();
+  };
+
+  const changeTeamLeader = async (teamId: string, leaderId: string) => {
+    if (!supabase) return;
+    const { error } = await supabase
+      .from("teams")
+      .update({ leader_id: leaderId || null })
+      .eq("id", teamId);
+    if (error) return notify(error.message);
+    setTeams((items) =>
+      items.map((t) => (t.id === teamId ? { ...t, leader_id: leaderId || null } : t)),
+    );
+    notify("Team leader updated");
+    onRefresh?.();
+  };
 
   const refresh = () => {
     if (onRefresh) onRefresh();
@@ -150,17 +259,16 @@ export function SettingsView({
   };
 
   // Compute Project and Task counts per member
-  const getMemberStats = (memberId: string, memberName: string) => {
+  const getMemberStats = (memberId: string) => {
     const projectCount = projects.filter(
       (p) =>
         p.leader_id === memberId ||
-        p.leader === memberName ||
         p.project_members?.some((m) => m.user_id === memberId),
     ).length;
 
     const openTaskCount = tasks.filter(
       (t) =>
-        (t.assignee_id === memberId || t.owner === memberName) &&
+        t.assignee_id === memberId &&
         !["Closed", "Cancelled", "Completed"].includes(t.state),
     ).length;
 
@@ -332,44 +440,6 @@ export function SettingsView({
     onRefresh?.();
   };
 
-  const addTeamMember = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!supabase) return;
-
-    const { data: existingMembership, error: membershipError } = await supabase
-      .from("team_members")
-      .select("id, team_id")
-      .eq("user_id", assignment.userId)
-      .limit(1)
-      .maybeSingle();
-
-    if (membershipError) return notify(membershipError.message);
-    if (existingMembership) {
-      setTeamMembers((items) =>
-        items.some((item) => item.user_id === assignment.userId)
-          ? items
-          : [...items, { ...existingMembership, user_id: assignment.userId }],
-      );
-      return notify("This member is already assigned to a department.");
-    }
-
-    const { data, error } = await supabase
-      .from("team_members")
-      .insert({
-        team_id: assignment.teamId,
-        user_id: assignment.userId,
-      })
-      .select()
-      .single();
-
-    if (error) return notify(error.message);
-
-    setTeamMembers((items) => [...items, data]);
-    setAssignment({ teamId: "", userId: "" });
-    notify("Member added to team");
-    onRefresh?.();
-  };
-
   const removeFromTeam = async (membership: { id: string }) => {
     if (!supabase) return;
 
@@ -432,11 +502,11 @@ export function SettingsView({
               Account created for <strong>{createdUserInfo.name}</strong> ({createdUserInfo.email}).
             </p>
             <div className="mt-2.5 inline-block rounded-xl bg-card px-3.5 py-1.5 border border-green-border font-mono text-xs font-semibold">
-              Temporary Password: <span className="text-red">{createdUserInfo.tempPassword}</span>
+              Temporary Password: <TemporaryPassword key={createdUserInfo.email} value={createdUserInfo.tempPassword}/>
             </div>
           </div>
           <button
-            onClick={() => setCreatedUserInfo(null)}
+            aria-label="Dismiss account details" onClick={() => setCreatedUserInfo(null)}
             className="rounded-lg p-1 text-green hover:bg-green-soft"
           >
             <X size={18} />
@@ -453,7 +523,7 @@ export function SettingsView({
               ({resetPasswordInfo.email || "No email on file"}). Share it securely.
             </p>
             <div className="mt-2.5 inline-block rounded-xl border border-amber-border bg-card px-3.5 py-1.5 font-mono text-xs font-semibold">
-              Temporary Password: <span className="text-red">{resetPasswordInfo.tempPassword}</span>
+              Temporary Password: <TemporaryPassword key={resetPasswordInfo.email} value={resetPasswordInfo.tempPassword}/>
             </div>
           </div>
           <button
@@ -478,288 +548,320 @@ export function SettingsView({
         <button type="button" aria-pressed={teamTab === "departments"} onClick={() => setTeamTab("departments")}>Department teams <span>{teams.length}</span></button>
       </div>}
       {section === "Settings" && <section className="studio-panel p-6"><h2 className="text-lg font-semibold">People & departments</h2><p className="mt-2 text-sm text-muted-foreground">Manage staff and department membership from the Team directory.</p><button type="button" className="studio-button mt-4" onClick={onOpenTeam}>Open Team directory</button></section>}
-      {/* TEAM MEMBERS TABLE */}
-      {section === "Team" && teamTab === "people" && <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-border bg-subtle text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <th className="py-3.5 px-4">NAME</th>
-                <th className="py-3.5 px-4">ROLE</th>
-                <th className="py-3.5 px-4">ACCESS</th>
-                <th className="py-3.5 px-4">EMAIL</th>
-                <th className="py-3.5 px-4">PROJECTS</th>
-                <th className="py-3.5 px-4">OPEN TASKS</th>
-                {currentUserRole === "Admin" && (
-                  <th className="py-3.5 px-4 text-right pr-6">ACTIONS</th>
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border text-xs font-medium text-foreground">
-              {members.map((m, idx) => {
-                const initials = getInitials(m.name);
-                const bgClass = getAvatarBg(idx);
-                const stats = getMemberStats(m.id, m.name);
+      {/* TEAM MEMBERS – active / inactive */}
+      {section === "Team" && teamTab === "people" && (
+        <div className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="task-status-tabs" role="group" aria-label="Member status">
+              <button type="button" aria-pressed={peopleFilter === "active"} onClick={() => setPeopleFilter("active")}>
+                Active <span>{members.length}</span>
+              </button>
+              {currentUserRole==="Admin"&&<button type="button" aria-pressed={peopleFilter === "inactive"} onClick={() => setPeopleFilter("inactive")}>
+                Inactive <span>{inactiveMembers.length}</span>
+              </button>}
+            </div>
+            <label className="flex h-10 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm sm:w-72">
+              <Search size={15} className="text-muted-foreground" />
+              <input
+                value={peopleSearch}
+                onChange={(e) => setPeopleSearch(e.target.value)}
+                placeholder="Search name, email or department"
+                aria-label="Search team members"
+                className="w-full bg-transparent text-xs font-semibold text-foreground outline-none"
+              />
+            </label>
+          </div>
 
-                return (
-                  <tr
-                    key={m.id}
-                    className="hover:bg-subtle transition-colors"
-                  >
-                    {/* NAME */}
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={`grid h-8 w-8 place-items-center rounded-full font-semibold text-xs shadow-2xs ${bgClass}`}
-                        >
-                          {initials}
-                        </span>
-                        <span className="font-semibold text-foreground text-base">
-                          {m.name}
-                        </span>
-                      </div>
-                    </td>
+          {peopleFilter === "inactive" && (
+            <p className="text-xs font-medium text-muted-foreground">
+              Inactive members cannot sign in. Their projects and history are kept. Reactivate to give access back, or remove the login permanently.
+            </p>
+          )}
 
-                    {/* ROLE */}
-                    <td className="py-3.5 px-4 font-semibold text-secondary-foreground">
-                      {getDisplayRoleTitle(m.role)}
-                    </td>
-
-                    {/* ACCESS */}
-                    <td className="py-3.5 px-4">{getAccessBadge(m.role)}</td>
-
-                    {/* EMAIL */}
-                    <td className="py-3.5 px-4 text-muted-foreground font-mono text-xs">
-                      {m.email || "No email"}
-                    </td>
-
-                    {/* PROJECTS */}
-                    <td className="py-3.5 px-4 font-semibold text-red text-sm">
-                      {stats.projectCount}
-                    </td>
-
-                    {/* OPEN TASKS */}
-                    <td className="py-3.5 px-4 font-semibold text-foreground text-base">
-                      {stats.openTaskCount}
-                    </td>
-
-                    {/* ACTIONS */}
+          <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-border bg-subtle text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <th className="py-3.5 px-4">NAME</th>
+                    <th className="py-3.5 px-4">ACCESS</th>
+                    <th className="py-3.5 px-4">DEPARTMENT</th>
+                    <th className="py-3.5 px-4">EMAIL</th>
+                    <th className="py-3.5 px-4">PROJECTS</th>
+                    <th className="py-3.5 px-4">OPEN TASKS</th>
                     {currentUserRole === "Admin" && (
-                      <td className="py-3.5 px-4 text-right pr-6">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => resetMemberPassword(m)}
-                            disabled={resettingMemberId === m.id}
-                            className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-amber-soft hover:text-amber disabled:opacity-50"
-                            title="Reset password"
-                            aria-label={`Reset password for ${m.name}`}
-                          >
-                            <KeyRound size={15} />
-                          </button>
-
-                          <button
-                            onClick={() => {
-                              setEditingMember(m);
-                              setEditForm({
-                                name: m.name,
-                                email: m.email ?? "",
-                                role: m.role,
-                                active: m.active,
-                              });
-                            }}
-                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition"
-                            title="Edit member"
-                          >
-                            <Edit2 size={15} />
-                          </button>
-
-                          <button
-                            onClick={() => removeMember(m)}
-                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-red-soft hover:text-red transition"
-                            title="Remove member"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </td>
+                      <th className="py-3.5 px-4 text-right pr-6">ACTIONS</th>
                     )}
                   </tr>
-                );
-              })}
-
-              {!members.length && (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="py-12 text-center text-sm font-semibold text-muted-foreground"
-                  >
-                    No team members found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                </thead>
+                <tbody className="divide-y divide-border text-xs font-medium text-foreground">
+                  {(peopleFilter === "active" ? members : inactiveMembers)
+                    .filter((m) => {
+                      const q = peopleSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return [m.name, m.email ?? "", departmentOf(m.id)?.name ?? ""]
+                        .join(" ")
+                        .toLowerCase()
+                        .includes(q);
+                    })
+                    .map((m, idx) => {
+                      const stats = getMemberStats(m.id);
+                      const dept = departmentOf(m.id);
+                      const isInactive = m.active === false;
+                      return (
+                        <tr key={m.id} className={`transition-colors hover:bg-subtle ${isInactive ? "opacity-70" : ""}`}>
+                          <td className="py-3.5 px-4">
+                            <div className="flex items-center gap-3">
+                              <span className={`grid h-8 w-8 place-items-center rounded-full font-semibold text-xs shadow-2xs ${isInactive ? "bg-muted text-muted-foreground" : getAvatarBg(idx)}`}>
+                                {getInitials(m.name)}
+                              </span>
+                              <div>
+                                <p className="font-semibold text-foreground text-sm">{m.name}</p>
+                                <p className="text-[11px] text-muted-foreground">{getDisplayRoleTitle(m.role)}</p>
+                                {!isInactive && m.id!==selfId && onMessage && <button className="py-1 font-semibold text-primary hover:underline" onClick={()=>onMessage(m.id)}>Message</button>}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            {isInactive ? (
+                              <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold uppercase text-muted-foreground tracking-wide">
+                                {m.auth_user_id ? "INACTIVE" : "NO LOGIN"}
+                              </span>
+                            ) : (
+                              getAccessBadge(m.role)
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            {currentUserRole === "Admin" && !isInactive && teamMembershipsLoaded ? (
+                              <select
+                                aria-label={`Department for ${m.name}`}
+                                value={dept?.id ?? ""}
+                                onChange={(e) => changeDepartment(m.id, e.target.value)}
+                                className="rounded-lg border border-border bg-card px-2 py-1.5 text-xs font-semibold text-foreground outline-none focus:border-red"
+                              >
+                                <option value="">No department</option>
+                                {teams.map((team) => (
+                                  <option key={team.id} value={team.id}>{team.name}</option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="text-secondary-foreground">{dept?.name ?? "—"}</span>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 text-muted-foreground font-mono text-xs">{m.email || "No email"}</td>
+                          <td className="py-3.5 px-4 font-semibold text-red text-sm">{stats.projectCount}</td>
+                          <td className="py-3.5 px-4 font-semibold text-foreground text-sm">{stats.openTaskCount}</td>
+                          {currentUserRole === "Admin" && (
+                            <td className="py-3.5 px-4 text-right pr-6">
+                              <div className="flex items-center justify-end gap-1.5">
+                                {!isInactive ? (
+                                  <>
+                                    <button
+                                      onClick={() => resetMemberPassword(m)}
+                                      disabled={resettingMemberId === m.id}
+                                      className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-amber-soft hover:text-amber disabled:opacity-50"
+                                      title="Reset password"
+                                      aria-label={`Reset password for ${m.name}`}
+                                    >
+                                      <KeyRound size={15} />
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        setEditingMember(m);
+                                        setEditForm({ name: m.name, email: m.email ?? "", role: m.role, active: m.active });
+                                      }}
+                                      className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition"
+                                      title="Edit member"
+                                      aria-label={`Edit ${m.name}`}
+                                    >
+                                      <Edit2 size={15} />
+                                    </button>
+                                    <button
+                                      onClick={() => setMemberActive(m, false)}
+                                      disabled={statusBusyId === m.id}
+                                      className="flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted-foreground transition hover:border-red-border hover:bg-red-soft hover:text-red disabled:opacity-50"
+                                      title="Deactivate (keeps history, blocks sign-in)"
+                                    >
+                                      <UserX size={13} /> Deactivate
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    {m.auth_user_id && (
+                                      <button
+                                        onClick={() => setMemberActive(m, true)}
+                                        disabled={statusBusyId === m.id}
+                                        className="flex items-center gap-1 rounded-lg border border-green-border bg-green-soft px-2 py-1 text-[11px] font-semibold text-green transition disabled:opacity-50"
+                                        title="Reactivate"
+                                      >
+                                        <UserCheck size={13} /> Reactivate
+                                      </button>
+                                    )}
+                                    {m.auth_user_id && (
+                                      <button
+                                        onClick={() => removeMember(m)}
+                                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-red-soft hover:text-red transition"
+                                        title="Remove login permanently"
+                                        aria-label={`Remove ${m.name}'s login permanently`}
+                                      >
+                                        <Trash2 size={15} />
+                                      </button>
+                                    )}
+                                    {!m.auth_user_id && (
+                                      <span className="text-[11px] text-muted-foreground">Login removed – add again to restore</span>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  {!(peopleFilter === "active" ? members : inactiveMembers).length && (
+                    <tr>
+                      <td colSpan={7} className="py-12 text-center text-sm font-semibold text-muted-foreground">
+                        {peopleFilter === "active" ? "No active members." : "No inactive members."}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
-      </div>}
+      )}
 
       {section === "Settings" && currentUserRole !== "Admin" && <section className="rounded-2xl border border-border bg-card p-6"><h2 className="text-lg font-semibold">Workspace access</h2><p className="mt-2 text-sm text-muted-foreground">Your role is Project Leader. Department configuration and account access are managed by your workspace administrator.</p><button onClick={onOpenTeam} className="mt-4 rounded-xl border border-border px-4 text-sm">View your team</button></section>}
-      {/* GROUPS / TEAMS MANAGEMENT SECTION */}
+      {/* DEPARTMENT TEAMS */}
       {section === "Team" && teamTab === "departments" && (
-        <section className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-5">
-          <div className="flex items-center gap-2 border-b border-border pb-3">
-            <Users size={18} className="text-foreground" />
-            <h2 className="text-lg font-semibold text-foreground">
-              Department Teams
-            </h2>
-          </div>
-
-          {currentUserRole === "Admin" && <div className="grid gap-5 md:grid-cols-2">
-            {/* Create Team Form */}
-            <form onSubmit={createTeam} className="space-y-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Create Team
-              </h3>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <input
-                  required
-                  aria-label="Department team name"
-                  placeholder="Team Name (e.g. CAD Team)"
-                  value={teamForm.name}
-                  onChange={(e) =>
-                    setTeamForm({ ...teamForm, name: e.target.value })
-                  }
-                  className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground outline-none focus:border-red"
-                />
-                <select
-                  aria-label="Department team leader"
-                  value={teamForm.leaderId}
-                  onChange={(e) =>
-                    setTeamForm({ ...teamForm, leaderId: e.target.value })
-                  }
-                  className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground outline-none focus:border-red"
-                >
-                  <option value="">Select Team Leader</option>
-                  {members.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <button className="h-9 rounded-xl bg-strong px-4 text-xs font-semibold text-on-strong hover:bg-strong-hover transition">
-                Create Team
+        <section className="space-y-4">
+          {teamMembershipLoadError && (
+            <p role="alert" className="text-xs font-semibold text-red">{teamMembershipLoadError}</p>
+          )}
+          {currentUserRole === "Admin" && (
+            <form onSubmit={createTeam} className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4 shadow-xs sm:flex-row sm:items-center">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground sm:w-32">New team</p>
+              <input
+                required
+                aria-label="Department team name"
+                placeholder="Team name (e.g. CAD Team)"
+                value={teamForm.name}
+                onChange={(e) => setTeamForm({ ...teamForm, name: e.target.value })}
+                className="h-10 flex-1 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground outline-none focus:border-red"
+              />
+              <select
+                aria-label="Department team leader"
+                value={teamForm.leaderId}
+                onChange={(e) => setTeamForm({ ...teamForm, leaderId: e.target.value })}
+                className="h-10 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground outline-none focus:border-red"
+              >
+                <option value="">Team leader (optional)</option>
+                {members.map((member) => (
+                  <option key={member.id} value={member.id}>{member.name}</option>
+                ))}
+              </select>
+              <button className="h-10 rounded-xl bg-strong px-4 text-xs font-semibold text-on-strong hover:bg-strong-hover transition">
+                <span className="flex items-center gap-1.5"><Plus size={14} /> Create</span>
               </button>
             </form>
+          )}
 
-            {/* Add Member to Team */}
-            <form onSubmit={addTeamMember} className="space-y-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Assign Member to Team
-              </h3>
-              {teamMembershipLoadError && (
-                <p role="alert" className="text-xs font-semibold text-red">
-                  {teamMembershipLoadError}
-                </p>
-              )}
-              <div className="grid gap-2 sm:grid-cols-2">
-                <select
-                  required
-                  aria-label="Department to assign"
-                  value={assignment.teamId}
-                  disabled={!teamMembershipsLoaded || Boolean(teamMembershipLoadError)}
-                  onChange={(e) =>
-                    setAssignment({ ...assignment, teamId: e.target.value })
-                  }
-                  className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground outline-none focus:border-red"
-                >
-                  <option value="">Select Team</option>
-                  {teams.map((team) => (
-                    <option key={team.id} value={team.id}>
-                      {team.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  required
-                  aria-label="Member to assign"
-                  value={assignment.userId}
-                  disabled={!teamMembershipsLoaded || Boolean(teamMembershipLoadError) || !members.some((member) => !teamMembers.some((item) => item.user_id === member.id))}
-                  onChange={(e) =>
-                    setAssignment({ ...assignment, userId: e.target.value })
-                  }
-                  className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground outline-none focus:border-red"
-                >
-                  <option value="">
-                    {!teamMembershipsLoaded
-                      ? "Loading members..."
-                      : members.some((member) => !teamMembers.some((item) => item.user_id === member.id))
-                        ? "Select Member"
-                        : "No unassigned members"}
-                  </option>
-                  {members
-                    .filter((member) => !teamMembers.some((item) => item.user_id === member.id))
-                    .map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.name}
-                    </option>
-                    ))}
-                </select>
-              </div>
-              <button
-                disabled={!teamMembershipsLoaded || Boolean(teamMembershipLoadError) || !members.some((member) => !teamMembers.some((item) => item.user_id === member.id))}
-                className="h-9 rounded-xl border border-border px-4 text-xs font-semibold text-foreground hover:bg-subtle transition disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Assign Member
-              </button>
-            </form>
-          </div>
+          {teams.length === 0 && (
+            <p className="text-sm text-muted-foreground">No department teams yet. An administrator can create one above.</p>
+          )}
 
-          }
-          {/* Teams List */}
-          {teams.length === 0 && <p className="text-sm text-muted-foreground">No department teams yet. An administrator can create a team and add its members here.</p>}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 pt-3">
-            {teams.map((team) => (
-              <div
-                key={team.id}
-                className="rounded-xl border border-border p-4 bg-subtle"
-              >
-                <div className="flex items-center justify-between">
-                  <p className="font-semibold text-foreground text-base">
-                    {team.name}
-                  </p>
-                  {currentUserRole === "Admin" && <button
-                    onClick={() => deleteTeam(team)}
-                    className="text-xs font-semibold text-red hover:underline"
-                  >
-                    Delete
-                  </button>}
-                </div>
-                <p className="mt-1 text-xs text-secondary-foreground">
-                  Leader:{" "}
-                  {members.find((m) => m.id === team.leader_id)?.name ||
-                    "Unassigned"}
-                </p>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {teamMembers
-                    .filter((item) => item.team_id === team.id)
-                    .map((item) => (
-                      <button
-                        key={item.id}
-                        disabled={currentUserRole !== "Admin"}
-                        onClick={() => removeFromTeam(item)}
-                        title={currentUserRole === "Admin" ? "Remove from team" : "Team member"}
-                      >
-                        <Pill>
-                          {members.find((m) => m.id === item.user_id)?.name ||
-                            "Member"}{" "}
-                          ×
-                        </Pill>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {teams.map((team) => {
+              const teamPeople = teamMembers
+                .filter((item) => item.team_id === team.id)
+                .map((item) => ({ item, user: allUsers.find((u) => u.id === item.user_id) }))
+                .filter((row) => row.user && row.user.active !== false);
+              const unassigned = members.filter((m) => !teamMembers.some((item) => item.user_id === m.id));
+              return (
+                <div key={team.id} className="flex flex-col rounded-2xl border border-border bg-card p-4 shadow-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-base font-semibold text-foreground">{team.name}</p>
+                      <p className="text-xs text-muted-foreground">{teamPeople.length} member{teamPeople.length === 1 ? "" : "s"}</p>
+                    </div>
+                    {currentUserRole === "Admin" && (
+                      <button onClick={() => deleteTeam(team)} className="rounded-lg p-1.5 text-muted-foreground hover:bg-red-soft hover:text-red" title="Delete team" aria-label={`Delete ${team.name}`}>
+                        <Trash2 size={14} />
                       </button>
+                    )}
+                  </div>
+
+                  <label className="mt-3 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Team leader
+                    {currentUserRole === "Admin" ? (
+                      <select
+                        value={team.leader_id ?? ""}
+                        onChange={(e) => changeTeamLeader(team.id, e.target.value)}
+                        className="mt-1 h-9 w-full rounded-xl border border-border bg-card px-2 text-xs font-semibold normal-case text-foreground outline-none focus:border-red"
+                      >
+                        <option value="">Unassigned</option>
+                        {members.map((m) => (
+                          <option key={m.id} value={m.id}>{m.name}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <p className="mt-1 text-sm font-semibold normal-case text-foreground">
+                        {allUsers.find((m) => m.id === team.leader_id)?.name || "Unassigned"}
+                      </p>
+                    )}
+                  </label>
+
+                  <ul className="mt-3 flex-1 divide-y divide-border rounded-xl border border-border">
+                    {teamPeople.map(({ item, user }) => (
+                      <li key={item.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                        <div className="flex items-center gap-2">
+                          <span className="grid h-6 w-6 place-items-center rounded-full bg-muted text-[10px] font-semibold text-foreground">{getInitials(user!.name)}</span>
+                          <span className="text-xs font-semibold text-foreground">{user!.name}</span>
+                          {team.leader_id === user!.id && <span className="rounded bg-purple-soft px-1.5 text-[10px] font-semibold text-purple">LEAD</span>}
+                        </div>
+                        {currentUserRole === "Admin" && (
+                          <button onClick={() => removeFromTeam(item)} className="rounded p-1 text-muted-foreground hover:bg-red-soft hover:text-red" title="Remove from team" aria-label={`Remove ${user!.name} from ${team.name}`}>
+                            <X size={13} />
+                          </button>
+                        )}
+                      </li>
                     ))}
+                    {!teamPeople.length && <li className="px-3 py-3 text-xs text-muted-foreground">No members yet.</li>}
+                  </ul>
+
+                  {currentUserRole === "Admin" && teamMembershipsLoaded && (
+                    <select
+                      aria-label={`Add member to ${team.name}`}
+                      value=""
+                      disabled={!unassigned.length}
+                      onChange={(e) => e.target.value && changeDepartment(e.target.value, team.id)}
+                      className="mt-3 h-9 rounded-xl border border-dashed border-border bg-card px-2 text-xs font-semibold text-foreground outline-none focus:border-red disabled:opacity-50"
+                    >
+                      <option value="">{unassigned.length ? "+ Add member (unassigned)" : "Everyone is in a department"}</option>
+                      {unassigned.map((m) => (
+                        <option key={m.id} value={m.id}>{m.name}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {(() => {
+            const unassigned = members.filter((m) => !teamMembers.some((item) => item.user_id === m.id));
+            return teamMembershipsLoaded && unassigned.length > 0 ? (
+              <div className="rounded-2xl border border-dashed border-border bg-subtle p-4">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Not in any department ({unassigned.length})</p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {unassigned.map((m) => (
+                    <Pill key={m.id}>{m.name}</Pill>
+                  ))}
                 </div>
               </div>
-            ))}
-          </div>
+            ) : null;
+          })()}
         </section>
       )}
 

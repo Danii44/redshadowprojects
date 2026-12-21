@@ -1,16 +1,19 @@
 import type { Project, Role, Task, Team, TeamMember, User } from "@/lib/types";
 
-/** Prefer project staff departments, then the stored department, then task assignees. */
+/** Use the selected department first, then project staff and finally task assignees. */
 export function projectDepartmentIds(project: Project, teams: Team[], memberships: TeamMember[], tasks: Task[] = []) {
+  if (project.team_id) return new Set([project.team_id]);
   const assignedUserIds = new Set([
     project.leader_id,
     ...(project.project_members ?? []).map(member => member.user_id),
     ...(project.members ?? []).map(member => member.user_id),
   ].filter((id): id is string => Boolean(id)));
   const assignedTeamIds = new Set(memberships.filter(member => assignedUserIds.has(member.user_id)).map(member => member.team_id));
-  for (const team of teams) if (team.leader_id && assignedUserIds.has(team.leader_id)) assignedTeamIds.add(team.id);
   if (assignedTeamIds.size) return assignedTeamIds;
-  if (project.team_id) return new Set([project.team_id]);
+  // A company-wide lead alone cannot determine the department.
+  const led = teams.filter(team => team.leader_id && assignedUserIds.has(team.leader_id));
+  if (led.length === 1) assignedTeamIds.add(led[0].id);
+  if (assignedTeamIds.size) return assignedTeamIds;
 
   const taskAssigneeIds = new Set(
     tasks
@@ -19,7 +22,10 @@ export function projectDepartmentIds(project: Project, teams: Team[], membership
       .filter((id): id is string => Boolean(id)),
   );
   const taskTeamIds = new Set(memberships.filter(member => taskAssigneeIds.has(member.user_id)).map(member => member.team_id));
-  for (const team of teams) if (team.leader_id && taskAssigneeIds.has(team.leader_id)) taskTeamIds.add(team.id);
+  if (!taskTeamIds.size) {
+    const assigneeTeams = teams.filter(t => t.leader_id && taskAssigneeIds.has(t.leader_id));
+    if (assigneeTeams.length === 1) taskTeamIds.add(assigneeTeams[0].id);
+  }
   return taskTeamIds;
 }
 
@@ -30,11 +36,12 @@ export function scopeWorkspaceToTeam(
   tasks: Task[],
   projects: Project[],
   people: User[],
+  teams: Team[] = team ? [team] : [],
 ) {
   if (!team) return { tasks, projects, people, teamPeople: people };
   const memberIds = new Set(memberships.filter(item => item.team_id === team.id).map(item => item.user_id));
   if (team.leader_id) memberIds.add(team.leader_id);
-  const teamProjects = projects.filter(project => projectDepartmentIds(project, [team], memberships, tasks).has(team.id));
+  const teamProjects = projects.filter(project => projectDepartmentIds(project, teams, memberships, tasks).has(team.id));
   const projectIds = new Set(teamProjects.map(project => project.id));
   const explicitlyAssignedProjectIds = new Set(
     teamProjects
@@ -69,7 +76,7 @@ export function scopeWorkspaceToTeam(
 /** Department access is personal membership or leadership, never a display-name match. */
 export function accessibleTeamDirectory(role: Role, profileId: string, teams: Team[], memberships: TeamMember[]) {
   const ownTeamIds = new Set(memberships.filter(item => item.user_id === profileId).map(item => item.team_id));
-  const visibleTeams = role === "Admin" ? teams : teams.filter(team => team.leader_id === profileId || ownTeamIds.has(team.id));
+  const visibleTeams = role === "Admin" || role==="Operations Lead" ? teams : teams.filter(team => team.leader_id === profileId || ownTeamIds.has(team.id));
   const visibleIds = new Set(visibleTeams.map(team => team.id));
   const visibleMemberships = memberships.filter(item => visibleIds.has(item.team_id));
   const personIds = new Set([profileId, ...visibleMemberships.map(item => item.user_id), ...visibleTeams.map(team => team.leader_id).filter((id): id is string => Boolean(id))]);

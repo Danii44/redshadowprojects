@@ -1,3 +1,6 @@
+import { localDateInput } from "@/lib/local-date";
+import { useQueueField, rememberProject, projectFromHistory } from "@/hooks/use-workspace-view";
+import { ProjectReviews,type ReviewLink } from "./project-reviews";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUpDown, Plus, Search, SlidersHorizontal } from "lucide-react";
 import type { Project, Role, Team, TeamMember, Task, User } from "@/lib/types";
@@ -29,6 +32,7 @@ const DEFAULT_CATEGORIES = [
 ];
 
 interface ProjectsViewProps {
+  openReviews?:(link:ReviewLink)=>void;
   projects: Project[];
   teams: Team[];
   teamMembers: TeamMember[];
@@ -38,6 +42,7 @@ interface ProjectsViewProps {
   profileId: string;
   notify: (message: string) => void;
   onRefresh?: () => void;
+  onQuality?:(id:string)=>void;
   initialProjectId?: string | null;
   initialCreate?: boolean;
   onClearInitialCreate?: () => void;
@@ -47,6 +52,7 @@ interface ProjectsViewProps {
 }
 
 export function ProjectsView({
+  openReviews,
   projects,
   teams,
   teamMembers,
@@ -56,6 +62,7 @@ export function ProjectsView({
   profileId,
   notify,
   onRefresh,
+  onQuality,
   initialProjectId,
   initialCreate = false,
   onClearInitialCreate,
@@ -88,9 +95,10 @@ export function ProjectsView({
     | "priority"
     | "code";
 
-  const [statusFilter, setStatusFilter] = useState<ProjectTabKey>("active");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<ProjectSortMode>("status_workflow");
+  const restoredProject = useRef(projectFromHistory());
+  const [statusFilter, setStatusFilter] = useQueueField<ProjectTabKey>("Projects","status","active");
+  const [searchQuery, setSearchQuery] = useQueueField("Projects","search","");
+  const [sortBy, setSortBy] = useQueueField<ProjectSortMode>("Projects","sort","status_workflow");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   // Visible column customization settings (defaults to client: false, category: true, initialized from localStorage)
@@ -182,6 +190,7 @@ export function ProjectsView({
     client: "",
     type: "DFM / Sheet Metal",
     projectType: "fixed_deadline" as "fixed_deadline" | "hourly_ongoing",
+    teamId: "",
     leaderId: "",
     startDate: new Date().toISOString().slice(0, 10),
     deadlineDate: "",
@@ -204,6 +213,7 @@ export function ProjectsView({
     status: "open",
     description: "",
     requirements: "",
+    teamId: "",
     internal_notes: "",
   });
 
@@ -211,6 +221,7 @@ export function ProjectsView({
     p: Project,
     tab: "overview" | "edit" = "overview",
   ) => {
+    rememberProject(p.id);
     setActiveProject(p);
     setDrawerTab(tab);
     setIsEditCustomCategory(false);
@@ -225,25 +236,28 @@ export function ProjectsView({
       client: p.client || "",
       type: p.type || "Product Design",
       project_type: projectType,
-      deadline: p.deadline ? p.deadline.slice(0, 10) : "",
+      deadline: localDateInput(p.deadline),
       priority: p.priority ? p.priority.toLowerCase() : "normal",
       status: normalizeProjectStatus(p.status),
       description: p.description || "",
       requirements: p.requirements || "",
+      teamId: p.team_id ?? "",
       internal_notes: p.internal_notes || "",
     });
   };
 
   useEffect(() => {
-    if (!initialProjectId) return;
+    const wanted=initialProjectId ?? restoredProject.current;
+    if (!wanted) return;
 
-    const target = projects.find((p) => p.id === initialProjectId);
+    const target = projects.find((p) => p.id === wanted);
     if (!target) {
       onClearInitialProject?.();
       return;
     }
 
     const timeoutId = window.setTimeout(() => {
+      restoredProject.current=undefined;
       handleOpenDetail(target, "overview");
       onClearInitialProject?.();
     }, 0);
@@ -434,10 +448,11 @@ export function ProjectsView({
     const { error } = await supabase
       .from("projects")
       .update({ ...update, updated_at: new Date().toISOString() })
-      .eq("id", projectId);
+      .eq("id", projectId).select("id").single();
 
     if (error) {
-      notify(`Could not update project: ${error.message}`);
+      if (onQuality && error.message.includes("QA sheet")) onQuality(projectId);
+      notify(error.message.includes("QA sheet") ? "Complete the QA sheet before delivery." : error.message);
       return false;
     }
     notify("Project updated");
@@ -454,6 +469,7 @@ export function ProjectsView({
       client: "",
       type: dynamicCategories[0] || "DFM / Sheet Metal",
       projectType: "fixed_deadline",
+      teamId: "",
       leaderId: "",
       startDate: new Date().toISOString().slice(0, 10),
       deadlineDate: "",
@@ -510,6 +526,7 @@ export function ProjectsView({
       project_type: projectForm.projectType,
       description: projectForm.description || null,
       requirements: projectForm.requirements || null,
+      team_id: projectForm.teamId || null,
       leader_id: leaderId,
       start_date: new Date().toISOString(),
       deadline,
@@ -602,6 +619,7 @@ export function ProjectsView({
       client: "",
       type: "DFM / Sheet Metal",
       projectType: "fixed_deadline",
+      teamId: "",
       leaderId: "",
       startDate: new Date().toISOString().slice(0, 10),
       deadlineDate: "",
@@ -627,7 +645,9 @@ export function ProjectsView({
     if (!supabase || !activeProject) return;
     setSavingDetails(true);
 
-    const deadline = editForm.deadline
+    const deadline = editForm.deadline === localDateInput(activeProject.deadline)
+      ? activeProject.deadline ?? null
+      : editForm.deadline
       ? new Date(`${editForm.deadline}T17:00:00`).toISOString()
       : null;
 
@@ -640,22 +660,27 @@ export function ProjectsView({
       string | number | boolean | null | undefined
     > = {
       name: editForm.name,
+      ...(editForm.teamId !== (activeProject.team_id ?? "") ? { team_id: editForm.teamId || null } : {}),
       // Never send client for accounts that can't see it, so it isn't wiped.
       ...(canViewClient ? { client: editForm.client || null } : {}),
       type: finalType || null,
-      deadline,
+      ...(deadline !== (activeProject.deadline ?? null) ? { deadline } : {}),
       priority: editForm.priority,
-      status: editForm.status,
+      ...(editForm.status !== normalizeProjectStatus(activeProject.status) ? {status: editForm.status} : {}),
       description: editForm.description || null,
       requirements: editForm.requirements || null,
       internal_notes: editForm.internal_notes || null,
       updated_at: new Date().toISOString(),
     };
 
-    let { error } = await supabase
-      .from("projects")
-      .update(updatePayload)
-      .eq("id", activeProject.id);
+    const client = supabase;
+    const saveDetails = async () => {
+      const query = client.from("projects").update(updatePayload).eq("id", activeProject.id);
+      if (activeProject.updated_at) query.eq("updated_at", activeProject.updated_at);
+      return query.select("id,updated_at").maybeSingle();
+    };
+    let result = await saveDetails();
+    let error = result.error;
 
     // Fallback: If 'type' column is missing in Supabase schema cache, retry update without 'type'
     if (
@@ -664,21 +689,24 @@ export function ProjectsView({
         error.message.includes("schema cache"))
     ) {
       delete updatePayload.type;
-      const res = await supabase
-        .from("projects")
-        .update(updatePayload)
-        .eq("id", activeProject.id);
-      error = res.error;
+      result = await saveDetails();
+      error = result.error;
     }
 
     setSavingDetails(false);
     if (error) return notify(error.message);
+    if (!result.data) {
+      refresh();
+      return notify("Project changed or access was lost. Reopen it before saving.");
+    }
 
     setActiveProject({
       ...activeProject,
+      updated_at: result.data.updated_at,
       name: editForm.name,
+      ...(editForm.teamId !== (activeProject.team_id ?? "") ? { team_id: editForm.teamId || null } : {}),
       client: canViewClient ? editForm.client || null : activeProject.client,
-      type: editForm.type || null,
+      type: updatePayload.type === undefined ? activeProject.type : finalType || null,
       deadline,
       due: deadline ? new Date(deadline).toLocaleDateString() : "No deadline",
       priority: editForm.priority,
@@ -758,40 +786,40 @@ export function ProjectsView({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
-            Manage Orders
+            Projects
           </h1>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {canEdit(role)
-              ? `Showing ${sortedProjects.length} of ${projects.length} workspace orders`
-              : `Showing ${sortedProjects.length} of ${projects.length} assigned orders`}
+              ? `Showing ${sortedProjects.length} of ${projects.length} workspace projects`
+              : `Showing ${sortedProjects.length} of ${projects.length} assigned projects`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           {/* Search */}
-          <div className="relative flex-1 sm:w-64 sm:flex-none">
+          <div className="relative w-full sm:w-64 sm:flex-none">
             <Search
               size={14}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
             />
             <input
               type="text"
-              aria-label="Search orders"
-              placeholder="Search orders…"
+              aria-label="Search projects"
+              placeholder="Search projects…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-3 text-xs text-foreground outline-none focus:border-[#7C6AF2] focus:ring-2 focus:ring-[#7C6AF2]/20"
+              className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-3 text-xs text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
           </div>
 
           {/* Sort Control */}
-          <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 h-9 text-xs text-foreground shadow-2xs">
+          <div className="flex items-center min-w-0 max-sm:w-full gap-2 rounded-lg border border-border bg-card px-2.5 h-9 text-xs text-foreground shadow-2xs">
             <ArrowUpDown size={13} className="text-muted-foreground shrink-0" />
             <select
-              aria-label="Sort orders"
+              aria-label="Sort projects"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as ProjectSortMode)}
-              className="bg-transparent text-xs text-foreground outline-none cursor-pointer"
+              className="min-w-0 max-w-full max-sm:flex-1 bg-transparent text-xs text-foreground outline-none cursor-pointer"
             >
               <option value="status_workflow">Status Workflow</option>
               <option value="created_desc">Time Added (Newest First)</option>
@@ -812,7 +840,7 @@ export function ProjectsView({
               onClick={() => setShowColumnSettings((prev) => !prev)}
               className={`flex items-center gap-1.5 rounded-lg border px-2.5 h-9 text-xs font-medium transition cursor-pointer ${
                 showColumnSettings
-                  ? "bg-muted text-foreground border-[#7C6AF2] ring-2 ring-[#7C6AF2]/20"
+                  ? "bg-muted text-foreground border-primary ring-2 ring-primary/20"
                   : "bg-card border-border text-foreground hover:bg-subtle"
               }`}
               title="Configure which columns are shown"
@@ -820,7 +848,7 @@ export function ProjectsView({
               <SlidersHorizontal size={13} className="text-muted-foreground shrink-0" />
               <span>Columns</span>
               {canViewClient && !visibleColumns.client && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#7C6AF2]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
               )}
             </button>
 
@@ -831,7 +859,7 @@ export function ProjectsView({
                   <button
                     type="button"
                     onClick={resetColumns}
-                    className="text-[11px] font-medium text-muted-foreground hover:text-[#7C6AF2] transition cursor-pointer"
+                    className="text-[11px] font-medium text-muted-foreground hover:text-primary transition cursor-pointer"
                   >
                     Reset
                   </button>
@@ -849,7 +877,7 @@ export function ProjectsView({
                         type="checkbox"
                         checked={visibleColumns[col.key]}
                         onChange={() => toggleColumn(col.key)}
-                        className="mt-0.5 rounded border-border text-[#7C6AF2] focus:ring-[#7C6AF2]"
+                        className="mt-0.5 rounded border-border text-primary focus:ring-primary"
                       />
                       <div className="flex flex-col">
                         <span className="text-xs font-medium text-foreground">{col.label}</span>
@@ -863,7 +891,7 @@ export function ProjectsView({
                   <button
                     type="button"
                     onClick={() => setShowColumnSettings(false)}
-                    className="rounded bg-[#7C6AF2] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#6855E0] transition cursor-pointer"
+                    className="rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#6855E0] transition cursor-pointer"
                   >
                     Done
                   </button>
@@ -876,10 +904,10 @@ export function ProjectsView({
           {canEdit(role) && (
             <button
               onClick={handleOpenCreateModal}
-              className="flex items-center gap-1.5 rounded-lg bg-[#7C6AF2] px-3.5 h-9 text-xs font-semibold text-white shadow-xs hover:bg-[#6855E0] transition cursor-pointer"
+              className="flex items-center gap-1.5 rounded-lg bg-primary px-3.5 h-9 text-xs font-semibold text-white shadow-xs hover:bg-[#6855E0] transition cursor-pointer"
             >
               <Plus size={15} />
-              New Order
+              New Project
             </button>
           )}
           {(searchQuery || statusFilter !== "active" || sortBy !== "status_workflow") && (
@@ -922,7 +950,7 @@ export function ProjectsView({
                         selectedIds.size === sortedProjects.length
                       }
                       onChange={toggleSelectAll}
-                      className="rounded border-border text-[#7C6AF2] focus:ring-[#7C6AF2]"
+                      className="rounded border-border text-primary focus:ring-primary"
                     />
                   </th>
                 )}
@@ -963,7 +991,7 @@ export function ProjectsView({
                     }
                     className="py-12 text-center text-muted-foreground"
                   >
-                    No orders found matching criteria.
+                    No projects found matching criteria.
                   </td>
                 </tr>
               ) : (
@@ -973,7 +1001,7 @@ export function ProjectsView({
                     project={p}
                     people={people}
                     selected={selectedIds.has(p.id)}
-                    canEditProject={canEdit(role)}
+                    canEditProject={role==="Admin" || role==="Operations Lead" || (role==="Project Leader" && p.leader_id===profileId)}
                     visibleColumns={columns}
                     onOpenDetail={handleOpenDetail}
                     onToggleSelect={toggleSelectOne}
@@ -990,6 +1018,7 @@ export function ProjectsView({
         open={creating}
         onClose={() => setCreating(false)}
         onSubmit={createProject}
+        teams={teams}
         projectForm={projectForm}
         setProjectForm={setProjectForm}
         dynamicCategories={dynamicCategories}
@@ -1005,13 +1034,14 @@ export function ProjectsView({
       {activeProject && (
         <ProjectDetailDrawer
           project={activeProject}
-          role={role}
+          reviewLinks={<>{onQuality&&<button className="studio-button" onClick={()=>onQuality(activeProject.id)}>Open QA sheet</button>}{openReviews&&<ProjectReviews project={projects.find(p=>p.id===activeProject.id)??activeProject} tasks={tasks} open={openReviews}/>}</>}
+          role={role==="Project Leader" && activeProject.leader_id!==profileId?"Team Member":role}
           people={people}
           teams={teams}
           departmentIds={projectDepartmentIds(activeProject, teams, teamMembers, tasks)}
           drawerTab={drawerTab}
           setDrawerTab={setDrawerTab}
-          onClose={() => setActiveProject(null)}
+          onClose={() => {rememberProject(null);setActiveProject(null)}}
           onDelete={deleteProject}
           onMemberToggle={toggleMemberAssignment}
           editForm={editForm}

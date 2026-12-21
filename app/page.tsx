@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useWorkspaceView } from "@/hooks/use-workspace-view";
 import { useRouter } from "next/navigation";
 import { Sidebar } from "@/components/sidebar";
 import { Header } from "@/components/header";
@@ -14,9 +15,17 @@ import { DailyWorkView } from "@/components/views/daily-work-view";
 import { TasksView } from "@/components/views/tasks-view";
 import { PersonalTasksView } from "@/components/views/personal-tasks-view";
 import { TaskSidePanel } from "@/components/tasks/task-side-panel";
-import { RevisionsView } from "@/components/views/revisions-view";
+import type { ReviewLink } from "@/components/views/project-reviews";
+import { Messenger } from "@/components/messenger";
+import { canReviewTask, canReviewProject } from "@/lib/workflow";
+import {
+  RevisionsView,
+  type Decision,
+  type ReviewTarget,
+} from "@/components/views/revisions-view";
 import { NotificationsView } from "@/components/views/notifications-view";
 import { CalendarView } from "@/components/views/calendar-view";
+import { QualityView } from "@/components/views/quality-view";
 import { ReportsView } from "@/components/views/reports-view";
 import { SettingsView } from "@/components/views/settings-view";
 import { AIAssistantView } from "@/components/views/ai-assistant-view";
@@ -28,9 +37,12 @@ import { useWorkspace } from "@/hooks/use-workspace";
 import { useToast } from "@/hooks/use-toast";
 import type { View, Task } from "@/lib/types";
 import type { TaskFocus } from "@/lib/task-focus";
-import { accessibleTeamDirectory, scopeWorkspaceToTeam } from "@/lib/team-scope";
+import {
+  accessibleTeamDirectory,
+  scopeWorkspaceToTeam,
+} from "@/lib/team-scope";
 import { supabase } from "@/lib/supabase";
-import { updateTaskWithFallback } from "@/lib/utils";
+import { isProjectInRevision, updateTaskWithFallback } from "@/lib/utils";
 
 export default function Home() {
   const router = useRouter();
@@ -44,6 +56,7 @@ export default function Home() {
     projects,
     tasks,
     people,
+    pastStaff,
     teams,
     teamMembers,
     teamError,
@@ -57,13 +70,30 @@ export default function Home() {
 
   const { toast, notify } = useToast();
 
+  const [qaProject, selectQA] = useState<string>();
   const [selectedTeamId, setSelectedTeamId] = useState("all");
-  const selectedTeam = teams.find(team => team.id === selectedTeamId);
-  const teamScope = scopeWorkspaceToTeam(selectedTeam, teamMembers, tasks, projects, people);
-  const relatedTeamPersonIds = accessibleTeamDirectory(role, profileId, teams, teamMembers).personIds;
-  const dashboardTeamPeople = role === "Admin" ? teamScope.teamPeople : teamScope.teamPeople.filter(person => relatedTeamPersonIds.has(person.id));
+  const selectedTeam = teams.find((team) => team.id === selectedTeamId);
+  const teamScope = scopeWorkspaceToTeam(
+    selectedTeam,
+    teamMembers,
+    tasks,
+    projects,
+    people,
+    teams,
+  );
+  const relatedTeamPersonIds = accessibleTeamDirectory(
+    role,
+    profileId,
+    teams,
+    teamMembers,
+  ).personIds;
+  const dashboardTeamPeople =
+    role === "Admin" || role === "Operations Lead"
+      ? teamScope.teamPeople
+      : teamScope.teamPeople.filter((person) =>
+          relatedTeamPersonIds.has(person.id),
+        );
 
-  const [view, setView] = useState<View>("Dashboard");
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     null,
   );
@@ -79,15 +109,44 @@ export default function Home() {
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
   const [aiSidePanelOpen, setAiSidePanelOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [peer, setPeer] = useState("");
+  const [reviewScope, setReviewScope] = useState<ReviewLink | null>(null);
+  const [feedbackTask, setFeedbackTask] = useState<string | null>(null);
+  function message(id: string) {
+    setPeer(id);
+    setChatOpen(true);
+    setAiSidePanelOpen(false);
+  }
   const loginNotificationSentRef = useRef(false);
 
-  const navigateToView = useCallback((next: View) => {
-    setTaskSearch("");
+  const [view, setView] = useWorkspaceView(role, ready ? profileId : "", () => {
+    setMenuOpen(false);
+    setSelectedProjectId(null);
+    setDrawerTaskId(null);
     setTaskFocus("active");
+    setTaskSearch("");
     setSelectedTaskId(null);
-    setView(next);
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }, []);
+    selectQA(undefined);
+    setReviewScope(null);
+    setFeedbackTask(null);
+    setInitialCreate(false);
+    setCmdPaletteOpen(false);
+  });
+
+  const navigateToView = useCallback(
+    (next: View) => {
+      setFeedbackTask(null);
+      selectQA(undefined);
+      setReviewScope(null);
+      setTaskSearch("");
+      setTaskFocus("active");
+      setSelectedTaskId(null);
+      setView(next);
+      window.scrollTo({ top: 0, behavior: "auto" });
+    },
+    [setView],
+  );
 
   useEffect(() => {
     const openNotifications = () => navigateToView("Notifications");
@@ -114,7 +173,10 @@ export default function Home() {
     window.addEventListener("redshadow:open-notifications", openNotifications);
     window.addEventListener("redshadow:logout", logout);
     return () => {
-      window.removeEventListener("redshadow:open-notifications", openNotifications);
+      window.removeEventListener(
+        "redshadow:open-notifications",
+        openNotifications,
+      );
       window.removeEventListener("redshadow:logout", logout);
     };
   }, [navigateToView, notify, router]);
@@ -141,6 +203,12 @@ export default function Home() {
     loginNotificationSentRef.current = true;
   }, [ready, notifications, userName, notify]);
 
+  const openReviews = (scope: ReviewLink) => {
+    setSelectedTeamId("all");
+    setDrawerTaskId(null);
+    navigateToView("Revisions");
+    setReviewScope(scope);
+  };
   const openProject = (id: string) => {
     setSelectedProjectId(id);
     setSelectedTeamId("all");
@@ -166,13 +234,30 @@ export default function Home() {
     const current = tasks.find((task) => task.id === id);
     const databaseState = nextState.toLowerCase().replaceAll(" ", "_");
 
+    if (
+      current &&
+      current.project_id &&
+      role === "Project Leader" &&
+      !projects.some(
+        (p) => p.id === current.project_id && p.leader_id === profileId,
+      )
+    )
+      return notify("Use My Work to submit your own assignments.");
     if (role === "Team Member") {
       notify(
-        "Team members submit work for review from the Daily Work page. Status changes are managed by admins and leaders.",
+        "Submit your work for review from My Work. Status changes are managed by admins and leaders.",
       );
       return;
     }
 
+    if (current && databaseState === "in_revision") {
+      await handleReviewDecision(current, "Open");
+      return;
+    }
+    if (current?.status === "in_review" && databaseState === "completed") {
+      await handleReviewDecision(current, "Completed");
+      return;
+    }
     // Optimistic UI update — show change immediately
     setTasks((prev) =>
       prev.map((t) =>
@@ -196,7 +281,7 @@ export default function Home() {
       // Team members are blocked before this point, and their task updates are enforced by RLS.
       const query = supabase.from("tasks").update(payload).eq("id", id);
 
-      const { error } = await query;
+      const { error } = await query.select("id").single();
 
       if (error) {
         // Rollback optimistic update
@@ -221,103 +306,83 @@ export default function Home() {
     scheduleRefresh();
   };
 
+  const decide = async (
+    target: ReviewTarget,
+    decision: Decision,
+    note: string,
+  ) => {
+    if (!supabase || !profileId) return false;
+    const approved = decision === "approved";
+    const submit = decision === "submitted";
+    try {
+      if (target.kind === "project") {
+        const p = target.item;
+        if (!canReviewProject(role, profileId, p))
+          throw Error(
+            "Only the project leader or an admin can decide this revision.",
+          );
+        const { error } = await supabase.rpc("review_project", {
+          pid: p.id,
+          expected_at: p.updated_at,
+          decision,
+          feedback: note,
+        });
+        if (error) throw Error(error.message);
+      } else {
+        const task = target.item;
+        if (
+          submit
+            ? task.assignee_id !== profileId
+            : !canReviewTask(role, profileId, task, projects)
+        )
+          throw Error(
+            "This action belongs to the assignee or project reviewer.",
+          );
+        if (!task.updated_at)
+          throw Error("Refresh this task before reviewing.");
+        const { error } = await supabase.rpc("review_task", {
+          tid: task.id,
+          expected_at: task.updated_at,
+          decision,
+          feedback: note,
+        });
+        if (error) throw Error(error.message);
+      }
+      notify(
+        approved
+          ? "Review approved"
+          : submit
+            ? "Resubmitted for review"
+            : "Feedback sent",
+      );
+      await refreshData();
+      return true;
+    } catch (error) {
+      notify(
+        error instanceof Error ? error.message : "Review could not be saved.",
+      );
+      scheduleRefresh();
+      return false;
+    }
+  };
+
   const handleReviewDecision = async (
-    task: {
-      id: string | number;
-      assignee_id?: string | null;
-      title: string;
-      completion_percentage?: number;
-      owner?: string;
-      project?: string;
-    },
+    item: { id: string | number },
     nextState: "Completed" | "Open",
   ) => {
-    if (!task || !supabase || role === "Team Member") {
-      return;
-    }
-
-    const currentTask = tasks.find((item) => item.id === task.id);
-    const databaseState = nextState.toLowerCase();
-    const actionLabel =
-      nextState === "Completed"
-        ? "approved and marked complete"
-        : "sent back to Open for rework";
-
-    setTasks((prev) =>
-      prev.map((item) =>
-        item.id === task.id
-          ? {
-              ...item,
-              state: nextState,
-              status: databaseState,
-              completion_percentage:
-                nextState === "Completed"
-                  ? 100
-                  : (item.completion_percentage ?? 60),
-              reviewed_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            }
-          : item,
-      ),
-    );
-
-    const { error } = await updateTaskWithFallback(supabase, task.id, {
-      status: databaseState,
-      completion_percentage:
-        nextState === "Completed" ? 100 : (task.completion_percentage ?? 60),
-      reviewed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    });
-
-    if (error) {
-      setTasks((prev) =>
-        prev.map((item) =>
-          item.id === task.id
-            ? {
-                ...item,
-                state: currentTask?.state ?? item.state,
-                status: currentTask?.status ?? item.status,
-                completion_percentage:
-                  currentTask?.completion_percentage ??
-                  item.completion_percentage,
-              }
-            : item,
-        ),
-      );
-      notify(`Could not update review: ${error.message}`);
-      return;
-    }
-
-    if (task.assignee_id) {
-      const { error: notifError } = await supabase
-        .from("notifications")
-        .insert({
-          user_id: task.assignee_id,
-          type: nextState === "Open" ? "task_rework" : "task_approved",
-          severity: nextState === "Open" ? "warning" : "success",
-          title:
-            nextState === "Open" ? "Task returned for rework" : "Task approved",
-          body:
-            nextState === "Open"
-              ? `"${task.title}" was sent back to Open. Please update it and resubmit for review.`
-              : `"${task.title}" was approved and marked complete. Great work!`,
-          entity_type: "task",
-          entity_id: String(task.id),
-          actor_id: profileId,
-        });
-
-      if (notifError) {
-        console.error(
-          nextState === "Open"
-            ? "Task rework notification failed:"
-            : "Task approval notification failed:",
-          notifError.message,
-        );
-      }
-    }
-
-    notify(`Task ${actionLabel}`);
-    scheduleRefresh();
+    const task = tasks.find((t) => t.id === item.id);
+    if (
+      !task ||
+      task.status !== "in_review" ||
+      !canReviewTask(role, profileId, task, projects)
+    )
+      return notify("This submission is not in your review queue.");
+    if (nextState === "Open") {
+      setDrawerTaskId(null);
+      setSelectedTeamId("all");
+      navigateToView("Revisions");
+      setFeedbackTask(task.id);
+    } else await decide({ kind: "task", item: task }, "approved", "");
   };
 
   // Prefer debounced refresh for mutations; full refresh still available
@@ -341,8 +406,15 @@ export default function Home() {
       <main className="grid min-h-screen place-items-center bg-background p-5 text-foreground">
         <section className="max-w-lg rounded-3xl border border-red bg-red-strong p-8">
           <h1 className="text-xl font-semibold">Workspace unavailable</h1>
-          <p className="mt-3 leading-7 text-secondary-foreground">{connectionError}</p>
-          <button className="mt-4 rounded-lg bg-card px-4 py-2 text-foreground" onClick={() => void refreshData()}>Retry loading workspace</button>
+          <p className="mt-3 leading-7 text-secondary-foreground">
+            {connectionError}
+          </p>
+          <button
+            className="mt-4 rounded-lg bg-card px-4 py-2 text-foreground"
+            onClick={() => void refreshData()}
+          >
+            Retry loading workspace
+          </button>
         </section>
       </main>
     );
@@ -363,7 +435,12 @@ export default function Home() {
         userName={userName}
         avatarUrl={people.find((person) => person.id === profileId)?.avatar_url}
         notifications={notifications}
-        myTaskCount={ownTasks.filter(task => !["Completed", "Closed", "Cancelled"].includes(task.state)).length}
+        myTaskCount={
+          ownTasks.filter(
+            (task) =>
+              !["Completed", "Closed", "Cancelled"].includes(task.state),
+          ).length
+        }
         menuOpen={menuOpen}
         setMenuOpen={setMenuOpen}
         setAccountPanel={setAccountPanel}
@@ -373,7 +450,7 @@ export default function Home() {
 
       <main
         inert={menuOpen}
-        className={`min-w-0 transition-all duration-200 ease-out ${
+        className={`min-w-0 ${
           sidebarCollapsed ? "lg:pl-[68px]" : "lg:pl-[232px]"
         }`}
       >
@@ -383,8 +460,8 @@ export default function Home() {
           role={role}
           userName={userName}
           currentUser={people.find((person) => person.id === profileId)}
-          projects={projects}
-          tasks={tasks}
+          projects={memberAssignedProjects}
+          tasks={role === "Team Member" ? ownTasks : teamScope.tasks}
           people={people}
           onProject={openProject}
           onTask={openTask}
@@ -392,7 +469,10 @@ export default function Home() {
           setView={navigateToView}
           notifications={notifications}
           setMenuOpen={setMenuOpen}
-          onToggleAi={() => setAiSidePanelOpen((prev) => !prev)}
+          onToggleAi={() => {
+            setChatOpen(false);
+            setAiSidePanelOpen((prev) => !prev);
+          }}
           onOpenCmdk={() => setCmdPaletteOpen(true)}
         />
 
@@ -401,19 +481,59 @@ export default function Home() {
           tabIndex={-1}
           className="workspace-content mx-auto max-w-[1600px] p-4 pb-10 sm:p-6 lg:px-7 lg:py-7"
         >
-          {!["Settings", "Team", "Notifications", "Tasks", "My Tasks", "My Work"].includes(view) && (
-            <section className="mb-4 flex flex-wrap items-center justify-between gap-3" aria-label="Team workspace filter">
+          {![
+            "Settings",
+            "Team",
+            "Notifications",
+            "Quality",
+            "Tasks",
+            "My Tasks",
+            "My Work",
+          ].includes(view) && (
+            <section
+              className="mb-4 flex flex-wrap items-center justify-between gap-3"
+              aria-label="Team workspace filter"
+            >
               <div className="min-w-0">
-                <label htmlFor="workspace-team" className="text-sm font-semibold text-foreground">Department team</label>
-                <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
-                  {teamError || (selectedTeam ? `Viewing ${selectedTeam.name}` : role === "Admin" ? "All departments" : "Your teams and assigned projects")}
+                <label
+                  htmlFor="workspace-team"
+                  className="text-sm font-semibold text-foreground"
+                >
+                  Department team
+                </label>
+                <p
+                  className="mt-1 text-xs text-muted-foreground"
+                  aria-live="polite"
+                >
+                  {teamError ||
+                    (selectedTeam
+                      ? `Viewing ${selectedTeam.name}`
+                      : role === "Admin" || role === "Operations Lead"
+                        ? "All departments"
+                        : "Your teams and assigned projects")}
                 </p>
               </div>
-              <select id="workspace-team" value={selectedTeam?.id ?? "all"}
-                onChange={event => { setSelectedTeamId(event.target.value); setSelectedProjectId(null); setSelectedTaskId(null); setTaskSearch(""); }}
-                className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground sm:w-auto sm:max-w-xs">
-                <option value="all">{role === "Admin" ? "All teams" : "My teams and projects"}</option>
-                {teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
+              <select
+                id="workspace-team"
+                value={selectedTeam?.id ?? "all"}
+                onChange={(event) => {
+                  setSelectedTeamId(event.target.value);
+                  setSelectedProjectId(null);
+                  setSelectedTaskId(null);
+                  setTaskSearch("");
+                }}
+                className="h-11 w-full rounded-xl border border-border bg-card px-3 text-sm text-foreground sm:w-auto sm:max-w-xs"
+              >
+                <option value="all">
+                  {role === "Admin" || role === "Operations Lead"
+                    ? "All teams"
+                    : "My teams and projects"}
+                </option>
+                {teams.map((team) => (
+                  <option key={team.id} value={team.id}>
+                    {team.name}
+                  </option>
+                ))}
               </select>
             </section>
           )}
@@ -422,7 +542,10 @@ export default function Home() {
               <Dashboard
                 teamName={selectedTeam?.name ?? "All departments"}
                 teamPeople={dashboardTeamPeople}
-                onTaskQueue={focus => { navigateToView(role === "Team Member" ? "My Tasks" : "Tasks"); setTaskFocus(focus); }}
+                onTaskQueue={(focus) => {
+                  navigateToView(role === "Team Member" ? "My Tasks" : "Tasks");
+                  setTaskFocus(focus);
+                }}
                 onOpenTask={openTask}
                 role={role}
                 projects={memberAssignedProjects}
@@ -447,6 +570,11 @@ export default function Home() {
 
             {view === "Projects" && (
               <ProjectsView
+                onQuality={(id) => {
+                  navigateToView("Quality");
+                  selectQA(id);
+                }}
+                openReviews={openReviews}
                 canViewClient={canViewClient}
                 projects={memberAssignedProjects}
                 teams={teams}
@@ -464,7 +592,11 @@ export default function Home() {
               />
             )}
 
-            {role === "Team Member" && (view === "My Work" || view === "My Tasks" || view === "Daily Work" || view === "Tasks") ? (
+            {role === "Team Member" &&
+            (view === "My Work" ||
+              view === "My Tasks" ||
+              view === "Daily Work" ||
+              view === "Tasks") ? (
               <PersonalTasksView
                 tasks={ownTasks}
                 teamTasks={teamScope.tasks}
@@ -478,23 +610,36 @@ export default function Home() {
                 onOpenTask={openTask}
                 updateTask={updateTaskStatus}
                 onSubmitProjectTask={async (task) => {
-                  if (!supabase) return notify("Database connection is unavailable.");
-                  const { error } = await updateTaskWithFallback(supabase, task.id, {
-                    status: "in_review",
-                    submitted_at: new Date().toISOString(),
-                    updated_at: new Date().toISOString(),
-                  });
-                  if (error) return notify(`Could not submit task: ${error.message}`);
+                  if (!supabase)
+                    return notify("Database connection is unavailable.");
+                  const { error } = await updateTaskWithFallback(
+                    supabase,
+                    task.id,
+                    {
+                      status: "in_review",
+                      submitted_at: new Date().toISOString(),
+                      updated_at: new Date().toISOString(),
+                    },
+                  );
+                  if (error)
+                    return notify(`Could not submit task: ${error.message}`);
                   notify("Task submitted for leader review!");
                   onRefresh?.();
                 }}
                 initialFocus={taskFocus}
-                initialTab={view === "Daily Work" ? "today" : view === "Tasks" ? "team" : "today"}
+                initialTab={
+                  view === "Daily Work"
+                    ? "today"
+                    : view === "Tasks"
+                      ? "team"
+                      : "today"
+                }
               />
             ) : null}
 
             {role !== "Team Member" && view === "Daily Work" && (
               <DailyWorkView
+                onReviewDecision={handleReviewDecision}
                 onOpenTask={openTask}
                 tasks={teamScope.tasks}
                 projects={memberAssignedProjects}
@@ -507,28 +652,33 @@ export default function Home() {
               />
             )}
 
-            {role !== "Team Member" && (view === "Tasks" || view === "My Tasks" || view === "My Work") && (
-              <TasksView
-                onOpenTask={openTask}
-                key={`${view}-${selectedTeam?.id ?? "all"}-${selectedTaskId ?? "all"}-${taskFocus}`}
-                initialTaskId={view === "Tasks" ? selectedTaskId : null}
-                title={view === "My Work" ? "My Tasks" : view}
-                initialFocus={taskFocus}
-                initialSearch={view === "Tasks" ? taskSearch : ""}
-                tasks={view === "My Tasks" || view === "My Work" ? ownTasks : tasks}
-                teams={teams}
-                teamMembers={teamMembers}
-                selectedTeamId={selectedTeam?.id ?? "all"}
-                onTeamChange={setSelectedTeamId}
-                projects={memberAssignedProjects}
-                people={dashboardTeamPeople}
-                profileId={profileId}
-                role={role}
-                updateTask={updateTaskStatus}
-                notify={notify}
-                onRefresh={onRefresh}
-              />
-            )}
+            {role !== "Team Member" &&
+              (view === "Tasks" ||
+                view === "My Tasks" ||
+                view === "My Work") && (
+                <TasksView
+                  onOpenTask={openTask}
+                  key={`${view}-${selectedTeam?.id ?? "all"}-${selectedTaskId ?? "all"}-${taskFocus}`}
+                  initialTaskId={view === "Tasks" ? selectedTaskId : null}
+                  title={view === "My Work" ? "My Tasks" : view}
+                  initialFocus={taskFocus}
+                  initialSearch={view === "Tasks" ? taskSearch : ""}
+                  tasks={
+                    view === "My Tasks" || view === "My Work" ? ownTasks : tasks
+                  }
+                  teams={teams}
+                  teamMembers={teamMembers}
+                  selectedTeamId={selectedTeam?.id ?? "all"}
+                  onTeamChange={setSelectedTeamId}
+                  projects={memberAssignedProjects}
+                  people={dashboardTeamPeople}
+                  profileId={profileId}
+                  role={role}
+                  updateTask={updateTaskStatus}
+                  notify={notify}
+                  onRefresh={onRefresh}
+                />
+              )}
 
             {view === "AI Assistant" && (
               <AIAssistantView
@@ -549,6 +699,23 @@ export default function Home() {
                 onTasks={() => navigateToView("Tasks")}
               />
             )}
+            {view === "Quality" && (
+              <QualityView
+                key={qaProject ?? "all"}
+                initial={qaProject}
+                workspace={{
+                  role,
+                  me: profileId,
+                  projects:
+                    role === "Team Member" ? memberAssignedProjects : projects,
+                  tasks: role === "Team Member" ? ownTasks : tasks,
+                  people,
+                  pastStaff,
+                  teams,
+                  members: teamMembers,
+                }}
+              />
+            )}
             {view === "Reports" && (
               <ReportsView
                 projects={memberAssignedProjects}
@@ -564,12 +731,22 @@ export default function Home() {
 
             {view === "Revisions" && (
               <RevisionsView
+                scope={reviewScope}
+                key={
+                  feedbackTask ??
+                  reviewScope?.taskId ??
+                  reviewScope?.projectId ??
+                  "all"
+                }
+                initialTask={feedbackTask}
+                onTask={openTask}
+                onProject={openProject}
+                onMessage={message}
+                decide={decide}
                 projects={memberAssignedProjects}
                 tasks={role === "Team Member" ? ownTasks : teamScope.tasks}
                 profileId={profileId}
                 role={role}
-                notify={notify}
-                onRefresh={onRefresh}
               />
             )}
 
@@ -577,13 +754,54 @@ export default function Home() {
               <NotificationsView
                 notifications={notifications}
                 setNotifications={setNotifications}
+                onOpen={(type, id, event) => {
+                  if (
+                    type === "project" &&
+                    event.startsWith("qa_") &&
+                    projects.some((p) => p.id === id)
+                  ) {
+                    setSelectedTeamId("all");
+                    navigateToView("Quality");
+                    selectQA(id);
+                    return;
+                  }
+                  if (
+                    type === "project" &&
+                    event.startsWith("project_") &&
+                    ["project_changes_requested", "project_submitted"].includes(
+                      event,
+                    ) &&
+                    projects.some((p) => p.id === id && isProjectInRevision(p))
+                  )
+                    return openReviews({ projectId: id, tab: "project" });
+                  if (type === "message") return message(id);
+                  if (type === "project" && projects.some((p) => p.id === id))
+                    return openProject(id);
+                  const task = tasks.find((t) => t.id === id);
+                  if (
+                    type === "task" &&
+                    task &&
+                    ["in_review", "in_revision"].includes(task.status)
+                  )
+                    return openReviews({
+                      projectId: task.project_id ?? "",
+                      tab: "task",
+                      taskId: id,
+                    });
+                  if (type === "task" && task) return openTask(task);
+                  notify("This item is no longer available to your account.");
+                }}
                 notify={notify}
               />
             )}
 
             {(view === "Settings" || view === "Team") &&
-              (role === "Admin" || role === "Project Leader") && (
+              (role === "Admin" ||
+                role === "Project Leader" ||
+                (view === "Team" && role === "Operations Lead")) && (
                 <SettingsView
+                  onMessage={message}
+                  selfId={profileId}
                   section={view === "Settings" ? "Settings" : "Team"}
                   onOpenTeam={() => navigateToView("Team")}
                   people={people}
@@ -607,14 +825,26 @@ export default function Home() {
       )}
 
       <Toast message={toast} />
-      {drawerTaskId && tasks.find(task => String(task.id) === drawerTaskId) && (
-        <TaskSidePanel
-          task={tasks.find(task => String(task.id) === drawerTaskId)!}
-          projects={projects} people={people} profileId={profileId} role={role}
-          onClose={() => setDrawerTaskId(null)} updateTask={updateTaskStatus}
-          notify={notify} onRefresh={onRefresh} onReviewDecision={handleReviewDecision}
-        />
-      )}
+      {drawerTaskId &&
+        tasks.find((task) => String(task.id) === drawerTaskId) && (
+          <TaskSidePanel
+            openProject={(id) => {
+              setDrawerTaskId(null);
+              openProject(id);
+            }}
+            openReviews={openReviews}
+            task={tasks.find((task) => String(task.id) === drawerTaskId)!}
+            projects={projects}
+            people={people}
+            profileId={profileId}
+            role={role}
+            onClose={() => setDrawerTaskId(null)}
+            updateTask={updateTaskStatus}
+            notify={notify}
+            onRefresh={onRefresh}
+            onReviewDecision={handleReviewDecision}
+          />
+        )}
 
       {accountPanel && (
         <AccountPanel
@@ -627,7 +857,26 @@ export default function Home() {
         />
       )}
 
+      {!aiSidePanelOpen && (
+        <span className="sr-only" aria-live="polite">
+          {notifications.filter((n) => !n.read_at).length} unread alerts
+        </span>
+      )}
+      <Messenger
+        key={"messenger-" + profileId}
+        me={profileId}
+        open={chatOpen}
+        toggle={setChatOpen}
+        peer={peer}
+        select={setPeer}
+        onRefresh={scheduleRefresh}
+        onAI={() => {
+          setChatOpen(false);
+          setAiSidePanelOpen(true);
+        }}
+      />
       <AISidePanel
+        key={"assistant-" + profileId}
         open={aiSidePanelOpen}
         onClose={() => setAiSidePanelOpen(false)}
         projects={teamScope.projects}
@@ -641,8 +890,9 @@ export default function Home() {
         open={cmdPaletteOpen}
         onOpenChange={setCmdPaletteOpen}
         onNavigate={navigateToView}
-        projects={teamScope.projects}
-        tasks={teamScope.tasks}
+        people={role === "Team Member" ? [] : dashboardTeamPeople}
+        projects={memberAssignedProjects}
+        tasks={role === "Team Member" ? ownTasks : teamScope.tasks}
         onSelectProject={(id) => {
           setSelectedProjectId(id);
           navigateToView("Projects");
@@ -651,10 +901,14 @@ export default function Home() {
         onCreateTask={() => {
           navigateToView("Tasks");
         }}
-        onCreateProject={() => {
-          setInitialCreate(true);
-          navigateToView("Projects");
-        }}
+        onCreateProject={
+          role === "Team Member"
+            ? undefined
+            : () => {
+                setInitialCreate(true);
+                navigateToView("Projects");
+              }
+        }
       />
     </div>
   );

@@ -473,12 +473,13 @@ export function PersonalTasksView({
     );
     const failed = updates.find((result) => result.error);
     if (failed?.error) return notify(`Could not reorder tasks: ${failed.error.message}`);
+    notify(`Task moved to position ${ordered.findIndex(item=>item.id===task.id)+1} of ${ordered.length}`);
     onRefresh?.();
   };
 
   const toggleComplete = async (task: Task) => {
     if (isFinished(task)) {
-      if (task.project_id && role === "Team Member") {
+      if (task.project_id && role !== "Admin") {
         return notify("Ask a project lead to reopen this task.");
       }
       if (task.project_id) {
@@ -496,7 +497,7 @@ export function PersonalTasksView({
       onRefresh?.();
       return;
     }
-    if (task.project_id && role === "Team Member") {
+    if (task.project_id && role !== "Admin") {
       onSubmitProjectTask(task);
       return;
     }
@@ -549,51 +550,16 @@ export function PersonalTasksView({
     if (!supabase || !loggingProgressTask) return;
     setSubmittingProgress(true);
 
-    const payload = JSON.stringify({
-      type: "daily_progress",
-      notes: progressForm.notes.trim() || "Daily work progress update",
-      completionPct: progressForm.completionPct,
-      hoursSpent: parseFloat(progressForm.hoursSpent) || 0,
-      blocker: progressForm.blocker.trim() || null,
-    });
-
-    // 1. Insert into daily_updates table
-    await supabase.from("daily_updates").insert({
-      user_id: profileId,
-      project_id: loggingProgressTask.project_id || null,
-      summary: progressForm.notes.trim() || "Daily work log",
-      blockers: progressForm.blocker.trim() || null,
-      next_steps: `Completion: ${progressForm.completionPct}%, Hours: ${progressForm.hoursSpent}h`,
-      update_date: new Date().toISOString().slice(0, 10),
-    });
-
-    // 2. Insert into task_comments
-    await supabase.from("task_comments").insert({
-      task_id: loggingProgressTask.id,
-      author_id: profileId,
-      body: payload,
-    });
-
-    // 3. Update task
-    const nextStatus =
-      progressForm.completionPct === 100
-        ? "completed"
-        : progressForm.taskState === "In Review"
-          ? "in_review"
-          : "in_progress";
-
-    const { error: taskError } = await updateTaskWithFallback(supabase, loggingProgressTask.id, {
-      completion_percentage: progressForm.completionPct,
-      blocked_reason: progressForm.blocker.trim() || null,
-      blocked_at: progressForm.blocker.trim() ? new Date().toISOString() : null,
-      status: nextStatus,
-      submitted_at: nextStatus === "in_review" ? new Date().toISOString() : null,
-      updated_at: new Date().toISOString(),
+    const { error: taskError } = await supabase.rpc("log_task_progress", {
+      tid:loggingProgressTask.id,pct:progressForm.completionPct,
+      hours:parseFloat(progressForm.hoursSpent)||0,details:progressForm.notes.trim()||"Daily work update",
+      obstacle:progressForm.blocker.trim(),submit_review:progressForm.taskState==="In Review",
+      expected_at:loggingProgressTask.updated_at
     });
 
     setSubmittingProgress(false);
     if (taskError) {
-      notify(`Progress logged, but task status update failed: ${taskError.message}`);
+      notify(`Could not save progress: ${taskError.message}`);
       return;
     }
 
@@ -628,7 +594,8 @@ export function PersonalTasksView({
   };
 
   // Render Individual Task Card
-  const renderTask = (task: Task, bucket?: MyTaskBucket) => {
+  const renderTask = (task: Task, bucket?: MyTaskBucket, ordered?: Task[]) => {
+    const position=ordered?.findIndex(t=>t.id===task.id)??-1;
     const isCompleted = isFinished(task);
     const isOverdue = !isCompleted && task.due_at && localDate(new Date(task.due_at)) < currentDate;
     const isDueToday = !isCompleted && task.due_at && localDate(new Date(task.due_at)) === currentDate;
@@ -660,7 +627,7 @@ export function PersonalTasksView({
           }
           setDraggedTaskId(null);
         }}
-        className={`group flex items-center justify-between gap-3 rounded-2xl border transition p-3.5 sm:p-4 ${
+        className={`group flex flex-wrap items-center justify-between gap-3 rounded-2xl border transition p-3.5 sm:p-4 ${
           draggedTaskId === task.id ? "opacity-50 ring-2 ring-primary" : ""
         } ${
           isCompleted
@@ -669,10 +636,10 @@ export function PersonalTasksView({
         }`}
       >
         {/* Left Side: Drag handle, Checkbox, Title & Description */}
-        <div className="flex items-center gap-3 min-w-0 flex-1">
+        <div className="flex items-center gap-3 min-w-0 flex-1 max-sm:basis-full">
           {!isCompleted && (
             <span
-              className="text-muted-foreground/40 group-hover:text-muted-foreground cursor-grab active:cursor-grabbing shrink-0"
+              className="touch-auto text-muted-foreground/40 group-hover:text-muted-foreground cursor-grab active:cursor-grabbing shrink-0"
               title="Drag to reorder"
             >
               <GripVertical size={16} />
@@ -685,8 +652,8 @@ export function PersonalTasksView({
             aria-pressed={isCompleted}
             disabled={Boolean(
               task.project_id &&
-                role === "Team Member" &&
-                (isCompleted || ["In Review", "In Revision"].includes(task.state)),
+                role !== "Admin" &&
+                (isCompleted || task.state==="In Review"),
             )}
             onClick={() => void toggleComplete(task)}
             className={`grid h-6 w-6 place-items-center rounded-full border transition shrink-0 cursor-pointer ${
@@ -734,7 +701,17 @@ export function PersonalTasksView({
         </div>
 
         {/* Right Side: Badges & Actions */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 max-w-full">
+          {bucket && ordered && position>=0 && ordered.length>1 && (
+            <select aria-label={`Move ${task.title}`} className="min-h-10 rounded-lg border border-border px-2 text-xs" value="" onChange={e=>{
+              if(e.target.value==="up")void reorderTask(task,bucket,ordered[position-1]?.id);
+              if(e.target.value==="down")void reorderTask(task,bucket,ordered[position+2]?.id);
+            }}>
+              <option value="" disabled>Move</option>
+              <option value="up" disabled={position===0}>Move up</option>
+              <option value="down" disabled={position===ordered.length-1}>Move down</option>
+            </select>
+          )}
           {task.reminder_at && (
             <span
               className="grid h-6 w-6 place-items-center rounded-lg bg-amber-500/10 text-amber-500 text-xs"
@@ -771,13 +748,13 @@ export function PersonalTasksView({
             </button>
           )}
 
-          {task.project_id && role === "Team Member" && !isCompleted && (
+          {task.project_id && role !== "Admin" && !isCompleted && task.state!=="In Review" && (
             <button
               type="button"
               onClick={() => onSubmitProjectTask(task)}
               className="rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 px-2.5 py-1 text-xs font-semibold transition cursor-pointer"
             >
-              Submit for review
+              {task.state==="In Revision"?"Resubmit for review":"Submit for review"}
             </button>
           )}
         </div>
@@ -791,7 +768,7 @@ export function PersonalTasksView({
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
             <span>My Work &amp; Daily Progress</span>
           </div>
           <h1 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
@@ -1442,7 +1419,7 @@ export function PersonalTasksView({
 
                         {items.length > 0 ? (
                           <div className="space-y-2">
-                            {items.map((task) => renderTask(task, bucket.id))}
+                            {items.map((task) => renderTask(task, bucket.id, items))}
                           </div>
                         ) : (
                           <div className="rounded-2xl border border-dashed border-border/70 p-6 text-center space-y-2">
@@ -1830,7 +1807,7 @@ export function PersonalTasksView({
                   <span>25%</span>
                   <span>50%</span>
                   <span>75%</span>
-                  <span>100% (Done)</span>
+                  <span>100% {loggingProgressTask.project_id ? "(Submit for review)" : "(Done)"}</span>
                 </div>
               </div>
 

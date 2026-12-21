@@ -48,18 +48,6 @@ export function GlobalSearch({
   }, []);
 
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        inputRef.current?.focus();
-        setOpen(true);
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
-  useEffect(() => {
     if (!open) return;
     const handlePointerDown = (event: PointerEvent) => {
       if (!searchRef.current?.contains(event.target as Node)) closeSearch();
@@ -96,7 +84,7 @@ export function GlobalSearch({
           placeholder="Search projects, tasks or team members…"
           aria-label="Search projects, tasks or team members"
         />
-        <kbd>⌘ / Ctrl K</kbd>
+        <kbd aria-hidden="true">Ctrl / ⌘ K</kbd>
         {open && searchQuery.trim() && (
           <Command.List className="studio-search-dropdown">
             <Command.Empty>No results found.</Command.Empty>

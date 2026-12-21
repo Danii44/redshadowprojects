@@ -20,18 +20,31 @@ import {
 
 interface NotificationsViewProps {
   notifications: Notification[];
+  onOpen: (kind: string, id: string, event: string) => void;
+  localOnly?: boolean;
+
   setNotifications: React.Dispatch<React.SetStateAction<Notification[]>>;
   notify: (message: string) => void;
 }
 
 export function NotificationsView({
   notifications,
+  localOnly = false,
+  onOpen,
   setNotifications,
   notify,
 }: NotificationsViewProps) {
+  const [filter, setFilter] = useState("all");
+  const visible = notifications.filter(
+    (n) =>
+      filter === "all" ||
+      (filter === "unread" ? !n.read_at : n.entity_type === filter),
+  );
   const unread = notifications.filter((n) => !n.read_at);
 
-  const getInitialPermitState = (): "pending" | "denied" | "hidden" | "unsupported" => {
+  const getInitialPermitState = ():
+    "pending" | "denied" | "hidden" | "unsupported" => {
+    if (localOnly) return "hidden";
     if (!canUseNotifications()) {
       if (typeof window !== "undefined" && !window.isSecureContext) {
         return "unsupported";
@@ -84,7 +97,9 @@ export function NotificationsView({
         setPermBanner("unsupported");
       } else {
         // User closed the dialog without choosing (still "default")
-        notify("Permission not set yet. Click Allow again and choose Allow in the browser popup.");
+        notify(
+          "Permission not set yet. Click Allow again and choose Allow in the browser popup.",
+        );
         setPermBanner("pending");
       }
     } catch (err) {
@@ -96,27 +111,52 @@ export function NotificationsView({
   };
 
   const markRead = async (id: string) => {
+    if (localOnly) {
+      setNotifications((items) =>
+        items.map((n) =>
+          n.id === id ? { ...n, read_at: new Date().toISOString() } : n,
+        ),
+      );
+      return;
+    }
     if (!supabase) return;
     const readAt = new Date().toISOString();
-    const { error } = await supabase
+    const ids = notifications.find((n) => n.id === id)?.groupIds ?? [id];
+    const { error, data } = await supabase
       .from("notifications")
       .update({ read_at: readAt })
-      .eq("id", id);
+      .in("id", ids)
+      .select("id");
+    if (!error && data?.length !== ids.length)
+      return notify("Refresh to sync this alert.");
 
     if (error) return notify(error.message);
     setNotifications((items) =>
-      items.map((item) => (item.id === id ? { ...item, read_at: readAt } : item)),
+      items.map((item) =>
+        item.id === id ? { ...item, read_at: readAt } : item,
+      ),
     );
   };
 
   const markAllRead = async () => {
+    if (localOnly) {
+      setNotifications((items) =>
+        items.map((n) => ({
+          ...n,
+          read_at: n.read_at ?? new Date().toISOString(),
+        })),
+      );
+      return notify("All notifications marked as read");
+    }
     if (!supabase || !unread.length) return;
     const readAt = new Date().toISOString();
     const ids = unread.map((n) => n.id);
     const { error } = await supabase
       .from("notifications")
       .update({ read_at: readAt })
-      .in("id", ids);
+      .eq("user_id", unread[0].user_id)
+      .is("read_at", null)
+      .lte("created_at", unread[0].created_at);
 
     if (error) return notify(error.message);
     setNotifications((items) =>
@@ -219,7 +259,8 @@ export function NotificationsView({
                 Desktop notifications are blocked
               </p>
               <p className="text-xs font-semibold text-amber">
-                In Chrome/Edge: click the lock icon left of the URL → Site settings → Notifications → Allow. Then refresh this page.
+                In Chrome/Edge: click the lock icon left of the URL → Site
+                settings → Notifications → Allow. Then refresh this page.
               </p>
             </div>
           </div>
@@ -255,14 +296,31 @@ export function NotificationsView({
         </div>
       )}
 
-      {/* Notifications list */}
-      <div className="space-y-2.5 max-w-4xl">
-        {notifications.map((item) => (
+      <div className="flex flex-wrap gap-2">
+        {[
+          ["all", "All"],
+          ["unread", "Unread"],
+          ["task", "Tasks"],
+          ["project", "Projects"],
+          ["message", "Messages"],
+        ].map(([value, label]) => (
+          <button
+            key={value}
+            aria-pressed={filter === value}
+            className="rounded-xl border border-border px-3 py-2 text-sm hover:bg-subtle aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+            onClick={() => setFilter(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="space-y-2.5 max-w-4xl pb-24">
+        {visible.map((item) => (
           <div
-            key={item.id}
-            className={`flex items-start gap-4 rounded-2xl border border-l-4 bg-card p-5 transition ${
-              severityBorder(item.severity)
-            } ${
+            key={item.id} data-notification=""
+            className={`flex flex-wrap items-start gap-3 rounded-2xl border border-l-4 bg-card p-3 sm:p-5 transition ${severityBorder(
+              item.severity,
+            )} ${
               item.read_at
                 ? "border-border bg-subtle"
                 : "border-border shadow-xs"
@@ -270,7 +328,7 @@ export function NotificationsView({
           >
             <div className="mt-0.5">{severityIcon(item.severity)}</div>
 
-            <div className="flex-1 min-w-0">
+            <div className="min-w-0 flex-1 basis-44 [overflow-wrap:anywhere]">
               <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
                 <p className="font-semibold text-foreground text-sm leading-snug">
                   {item.title}
@@ -278,7 +336,7 @@ export function NotificationsView({
                     <span className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-primary align-middle" />
                   )}
                 </p>
-                <span className="shrink-0 text-xs font-semibold text-muted-foreground whitespace-nowrap">
+                <span className="text-xs font-semibold text-muted-foreground">
                   {new Date(item.created_at).toLocaleDateString()} ·{" "}
                   {new Date(item.created_at).toLocaleTimeString([], {
                     hour: "2-digit",
@@ -293,6 +351,22 @@ export function NotificationsView({
                 </p>
               )}
 
+              {item.entity_id &&
+                item.entity_type &&
+                ["task", "project", "message"].includes(item.entity_type) && (
+                  <button
+                    className="mt-2 py-1 text-xs font-semibold text-primary hover:underline"
+                    onClick={() => {
+                      if (!item.read_at) void markRead(item.id);
+                      onOpen(item.entity_type!, item.entity_id!, item.type);
+                    }}
+                  >
+                    Open{" "}
+                    {item.entity_type === "message"
+                      ? "conversation"
+                      : item.entity_type}
+                  </button>
+                )}
               {item.actor?.name && (
                 <div className="mt-2 flex items-center gap-1.5">
                   <User size={11} className="text-muted-foreground" />
@@ -314,13 +388,14 @@ export function NotificationsView({
           </div>
         ))}
 
-        {!notifications.length && (
+        {!visible.length && (
           <div className="rounded-2xl border border-dashed border-border bg-card p-14 text-center">
             <Bell size={32} className="mx-auto text-muted-foreground mb-3" />
-            <h3 className="font-semibold text-foreground text-base">All caught up!</h3>
+            <h3 className="font-semibold text-foreground text-base">
+              All caught up!
+            </h3>
             <p className="mt-1 text-xs font-semibold text-muted-foreground">
-              No notifications yet. You&apos;ll be notified about project updates,
-              task assignments, and deadlines.
+              No alerts match this filter.
             </p>
           </div>
         )}

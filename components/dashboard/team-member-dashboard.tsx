@@ -338,6 +338,7 @@ export function TeamMemberDashboard({
   // Quick Advance Task Status Toggle
   const handleAdvanceTask = async (task: Task) => {
     if (!supabase) return notify("Database connection is unavailable.");
+    if(task.project_id && ["In Review","Completed","Closed","Cancelled"].includes(task.state))return notify("This task is with the reviewer.");
     let nextStatus = "in_progress";
     let nextPct = 50;
 
@@ -345,10 +346,10 @@ export function TeamMemberDashboard({
       nextStatus = "in_progress";
       nextPct = 50;
     } else if (task.state === "In Progress") {
-      nextStatus = "in_review";
-      nextPct = 85;
+      nextStatus = task.project_id?"in_review":"completed";
+      nextPct = 100;
     } else if (["In Review", "In Revision"].includes(task.state)) {
-      nextStatus = "completed";
+      nextStatus = task.project_id ? "in_review" : "completed";
       nextPct = 100;
     } else if (["Completed", "Closed"].includes(task.state)) {
       nextStatus = "in_progress";
@@ -378,6 +379,8 @@ export function TeamMemberDashboard({
   ) => {
     setTaskMenuOpenId(null);
     if (!supabase) return notify("Database connection is unavailable.");
+    if(task.project_id && ["In Review","Completed","Closed","Cancelled"].includes(task.state))return notify("This task is with the reviewer.");
+    if(task.project_id && status==="completed")status="in_review";
     const completion = pct !== undefined ? pct : status === "completed" ? 100 : status === "in_review" ? 85 : 50;
     const { error } = await updateTaskWithFallback(supabase, task.id, {
       status,
@@ -394,7 +397,7 @@ export function TeamMemberDashboard({
     setTaskMenuOpenId(null);
     if (!supabase) return notify("Database connection is unavailable.");
     if (!window.confirm(`Delete task "${task.title}"?`)) return;
-    const { error } = await supabase.from("tasks").delete().eq("id", task.id);
+    const { error } = await supabase.from("tasks").delete().eq("id", task.id).select("id").single();
     if (error) return notify(`Could not delete task: ${error.message}`);
     notify("Task deleted.");
     onRefresh?.();
@@ -408,7 +411,7 @@ export function TeamMemberDashboard({
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
             Red Shadow Designs · Daily Task Hub
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-1 flex items-center gap-2">
@@ -561,7 +564,7 @@ export function TeamMemberDashboard({
                                   ? "Start task (In Progress)"
                                   : task.state === "In Progress"
                                   ? "Submit for Review"
-                                  : "Mark Completed"
+                                  : task.project_id ? "Review status" : "Mark Completed"
                               }
                               className={`rounded-lg p-1.5 transition cursor-pointer ${
                                 ["Completed", "Closed"].includes(task.state)
@@ -617,14 +620,14 @@ export function TeamMemberDashboard({
                                     <CheckCircle size={13} className="text-amber" />
                                     <span>Submit for Review</span>
                                   </button>
-                                  <button
+                                  {!task.project_id&&<button
                                     type="button"
                                     onClick={() => handleSetTaskStatus(task, "completed", 100)}
                                     className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-emerald-600 dark:text-emerald-400 hover:bg-subtle transition text-left cursor-pointer"
                                   >
                                     <CheckCircle size={13} className="text-emerald-500" />
                                     <span>Mark Completed</span>
-                                  </button>
+                                  </button>}
                                   <div className="my-1 border-t border-border" />
                                   <button
                                     type="button"

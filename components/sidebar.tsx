@@ -60,7 +60,7 @@ export function Sidebar({
       if (event.key !== "Tab") return;
       const controls = Array.from(
         sidebarRef.current?.querySelectorAll<HTMLElement>(
-          "button:not(:disabled), a[href]",
+          "button:not(:disabled), a[href], summary",
         ) ?? [],
       ).filter((element) => element.getClientRects().length > 0);
       const first = controls[0];
@@ -104,8 +104,8 @@ export function Sidebar({
 
   const visibleNavItems = nav.filter(n => visibleViewsByRole[role]?.includes(n.label));
   const primaryLabels: View[] = role === "Team Member"
-    ? ["Dashboard", "My Work", "Projects", "Calendar", "Revisions"]
-    : ["Dashboard", "Projects", "Tasks", "Revisions", "My Tasks", "Calendar", "Team"];
+    ? ["Dashboard", "My Work", "Projects", "Calendar", "Revisions", "Quality"]
+    : ["Dashboard", "Projects", "Tasks", "Revisions", "Quality", "My Tasks", "Calendar", "Team"];
   const primaryNav = visibleNavItems.filter(n => primaryLabels.includes(n.label));
   const secondaryNav = visibleNavItems.filter(n => !primaryLabels.includes(n.label) && n.label !== "Notifications");
   const renderNavItem = (n: (typeof nav)[number]) => {
@@ -114,7 +114,7 @@ export function Sidebar({
       (role === "Team Member" && n.label === "My Work" && ["My Tasks", "Daily Work", "Tasks"].includes(view));
 
     return (
-      <button key={n.label} aria-current={isActive ? "page" : undefined}
+      <button key={n.label} aria-label={n.label} aria-current={isActive ? "page" : undefined}
         title={collapsed ? n.label : undefined}
         onClick={() => { setView(n.label); setMenuOpen(false); }}
         className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition cursor-pointer ${
@@ -148,7 +148,7 @@ export function Sidebar({
         }
       }}
       aria-label="Workspace sidebar"
-      className={`workspace-sidebar fixed inset-y-0 left-0 z-40 flex flex-col text-foreground transition-all duration-200 ease-out ${
+      className={`workspace-sidebar fixed inset-y-0 left-0 z-40 flex flex-col text-foreground transition-transform duration-200 ease-out lg:transition-none ${
         collapsed ? "lg:w-[68px]" : "lg:w-[232px]"
       } w-[232px] lg:translate-x-0 ${
         menuOpen ? "translate-x-0" : "-translate-x-full"
@@ -184,7 +184,7 @@ export function Sidebar({
         <p className={`mb-2 px-2 text-[10px] font-semibold uppercase tracking-[.16em] text-muted-foreground ${collapsed ? "lg:hidden" : ""}`}>
           Workspace
         </p>
-        <nav aria-label="Main navigation" className="space-y-1">
+        <nav key={collapsed?"compact":"full"} aria-label="Main navigation" className="space-y-1">
           {primaryNav.map(renderNavItem)}
           {secondaryNav.length > 0 && <details key={secondaryNav.some(n => n.label === view) ? "active" : "idle"} open={secondaryNav.some(n => n.label === view)} className="mt-4 border-t border-border pt-3">
             <summary className={`min-h-10 cursor-pointer px-2 py-2 text-xs font-semibold text-muted-foreground ${collapsed ? "lg:hidden" : ""}`}>Management & reports</summary>

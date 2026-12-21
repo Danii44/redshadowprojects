@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MyTaskBucket, Notification, Project, Role, Task, User, Team, TeamMember } from "@/lib/types";
+import type {
+  MyTaskBucket,
+  Notification,
+  Project,
+  Role,
+  Task,
+  User,
+  Team,
+  TeamMember,
+} from "@/lib/types";
 import { deadlineTone, getAppRole } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import { sendBrowserNotification } from "@/lib/notifications";
@@ -65,7 +74,7 @@ function mapProjects(
 ): Project[] {
   const visibleProjectRows = (projectRows ?? []).filter(
     (project: ProjectRow) =>
-      currentRole === "Admin" ||
+      currentRole === "Admin" || currentRole==="Operations Lead" ||
       project.leader_id === profileId ||
       assignedProjectIds.has(project.id) ||
       project.project_members?.some(
@@ -79,8 +88,9 @@ function mapProjects(
       (a: ProjectPhaseRow, b: ProjectPhaseRow) => a.position - b.position,
     );
     const phase =
-      project.project_phases?.find((item: ProjectPhaseRow) => item.state === "active") ??
-      sortedPhases[0];
+      project.project_phases?.find(
+        (item: ProjectPhaseRow) => item.state === "active",
+      ) ?? sortedPhases[0];
     const normalizedPriority = project.priority?.trim() || "normal";
     const displayPriority =
       normalizedPriority.charAt(0).toUpperCase() + normalizedPriority.slice(1);
@@ -95,7 +105,7 @@ function mapProjects(
       name: project.name,
       team_id: project.team_id ?? null,
       // Client names are hidden unless this account is on the viewer list.
-      client: showClientName ? project.client ?? null : null,
+      client: showClientName ? (project.client ?? null) : null,
       type: project.type ?? null,
       project_type: project.project_type ?? "fixed_deadline",
       description: project.description ?? null,
@@ -138,9 +148,7 @@ function mapProjects(
             ? "#f59e0b"
             : "#3b82f6",
       note:
-        project.requirements ??
-        project.description ??
-        "No requirements added",
+        project.requirements ?? project.description ?? "No requirements added",
     } as Project;
   });
 }
@@ -185,9 +193,7 @@ function mapTasks(
           .toUpperCase(),
         state: status
           .split("_")
-          .map(
-            (part: string) => part.charAt(0).toUpperCase() + part.slice(1),
-          )
+          .map((part: string) => part.charAt(0).toUpperCase() + part.slice(1))
           .join(" "),
         due: task.due_at
           ? new Date(task.due_at).toLocaleDateString()
@@ -216,23 +222,55 @@ function notificationSignature(row: Partial<Notification>): string {
   ].join("|");
 }
 
-function dedupeNotifications(rows: Notification[]): Notification[] {
-  const seenIds = new Set<string>();
-  const seenSignatures = new Set<string>();
-  const result: Notification[] = [];
+// Legacy triggers and review triggers can describe the same task transition.
+function taskEventKey(row: Notification) {
+  if (!row.entity_id || !row.created_at || row.entity_type !== "task")
+    return "";
+  const action =
+    row.type === "task_assigned"
+      ? "assignment"
+      : [
+            "task_status_changed",
+            "task_review",
+            "task_in_revision",
+            "task_completed",
+          ].includes(row.type)
+        ? "status"
+        : "";
+  return action
+    ? [row.user_id, row.entity_id, row.created_at, action].join("|")
+    : "";
+}
 
+function dedupeNotifications(rows: Notification[]): Notification[] {
+  const seen = new Set<string>();
+  const positions = new Map<string, number>();
+  const result: Notification[] = [];
   for (const row of rows) {
     if (!row) continue;
-
-    const signature = notificationSignature(row);
-    if (row.id && seenIds.has(row.id)) continue;
-    if (!row.id && seenSignatures.has(signature)) continue;
-
-    if (row.id) seenIds.add(row.id);
-    seenSignatures.add(signature);
-    result.push(row);
+    const key = row.id || notificationSignature(row);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const event = taskEventKey(row);
+    const index = positions.get(event);
+    if (index === undefined) {
+      if (event) positions.set(event, result.length);
+      result.push(row);
+      continue;
+    }
+    const prior = result[index];
+    const preferred = prior.type === "task_status_changed" ? row : prior;
+    result[index] = {
+      ...preferred,
+      groupIds: Array.from(
+        new Set([
+          ...(prior.groupIds ?? [prior.id]),
+          ...(row.groupIds ?? [row.id]),
+        ]),
+      ),
+      read_at: prior.read_at && row.read_at ? preferred.read_at : null,
+    };
   }
-
   return result;
 }
 
@@ -243,6 +281,7 @@ export function useWorkspace() {
   const [authEmail, setAuthEmail] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [pastStaff, setPastStaff] = useState<User[]>([]);
   const [people, setPeople] = useState<User[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
@@ -254,7 +293,9 @@ export function useWorkspace() {
   // Refs so realtime handlers always see latest values without re-subscribing
   const peopleMapRef = useRef<Map<string, string>>(new Map());
   const projectSnapshotRef = useRef<Map<string, ProjectRow>>(new Map());
-  const taskDeadlineRef = useRef<Map<string, string | null | undefined>>(new Map());
+  const taskDeadlineRef = useRef<Map<string, string | null | undefined>>(
+    new Map(),
+  );
   const profileIdRef = useRef("");
   const clientViewerRef = useRef(false);
   const roleRef = useRef<Role>("Admin");
@@ -284,35 +325,47 @@ export function useWorkspace() {
         peopleMap,
         pid,
         currentRole,
-        new Set(taskRows.filter(task => task.assignee_id === pid && task.project_id).map(task => task.project_id!)),
+        new Set(
+          taskRows
+            .filter((task) => task.assignee_id === pid && task.project_id)
+            .map((task) => task.project_id!),
+        ),
         clientViewerRef.current,
       );
       projectSnapshotRef.current = new Map(
         projectRows.map((project) => [project.id, project]),
       );
       const visibleProjectIds = new Set(mappedProjects.map((p) => p.id));
-      const projectById = new Map(
-        mappedProjects.map((p) => [p.id, p.name]),
-      );
+      const projectById = new Map(mappedProjects.map((p) => [p.id, p.name]));
 
       const relatedPersonIds = new Set(directoryPersonIds ?? [pid]);
       for (const project of mappedProjects) {
         if (project.leader_id) relatedPersonIds.add(project.leader_id);
-        for (const member of project.project_members ?? []) relatedPersonIds.add(member.user_id);
+        for (const member of project.project_members ?? [])
+          relatedPersonIds.add(member.user_id);
       }
-      for (const task of taskRows) if (task.assignee_id && (!task.project_id || visibleProjectIds.has(task.project_id))) {
-        if (currentRole !== "Team Member" || task.assignee_id === pid) relatedPersonIds.add(task.assignee_id);
-      }
-      setPeople(currentRole === "Admin" ? peopleRows : peopleRows.filter(person => relatedPersonIds.has(person.id)));
+      for (const task of taskRows)
+        if (
+          task.assignee_id &&
+          (!task.project_id || visibleProjectIds.has(task.project_id))
+        ) {
+          if (currentRole !== "Team Member" || task.assignee_id === pid)
+            relatedPersonIds.add(task.assignee_id);
+        }
+      setPeople(
+        currentRole === "Admin" || currentRole==="Operations Lead"
+          ? peopleRows
+          : peopleRows.filter((person) => relatedPersonIds.has(person.id)),
+      );
       setProjects(mappedProjects);
       const mappedTasks = mapTasks(
-          taskRows as TaskRowData[],
-          projectById,
-          peopleMap,
-          visibleProjectIds,
-          pid,
-          currentRole,
-        );
+        taskRows as TaskRowData[],
+        projectById,
+        peopleMap,
+        visibleProjectIds,
+        pid,
+        currentRole,
+      );
       taskDeadlineRef.current = new Map(
         (taskRows ?? []).map((task) => [String(task.id), task.due_at]),
       );
@@ -324,6 +377,8 @@ export function useWorkspace() {
         // replay the same browser desktop alert for each row in the list.
         for (const n of dedupedRows) {
           if (n?.id) pushedNotifIdsRef.current.add(n.id);
+          const event = taskEventKey(n);
+          if (event) pushedNotifIdsRef.current.add(event);
           pushedNotifIdsRef.current.add(notificationSignature(n));
         }
       }
@@ -331,7 +386,9 @@ export function useWorkspace() {
     [],
   );
 
+  const fetchVersion = useRef(0);
   const fetchData = useCallback(async () => {
+    const version = ++fetchVersion.current;
     const client = supabase;
     if (!client) return;
 
@@ -353,6 +410,7 @@ export function useWorkspace() {
       .eq("active", true)
       .single();
 
+    if (version !== fetchVersion.current) return;
     if (!profile) {
       setConnectionError(
         "Your signed-in account is not linked to a company profile. Ask an administrator to link it in Supabase.",
@@ -364,7 +422,10 @@ export function useWorkspace() {
     setUserName(profile.name);
     setProfileId(profile.id);
     profileIdRef.current = profile.id;
-    const currentRole = getAppRole(profile.role);
+    const baseRole=getAppRole(profile.role);
+    const ops=baseRole==="Project Leader" && (await client.rpc("is_operations_lead")).data===true;
+    if (version !== fetchVersion.current) return;
+    const currentRole:Role=ops?"Operations Lead":baseRole;
     setRole(currentRole);
     roleRef.current = currentRole;
 
@@ -372,41 +433,88 @@ export function useWorkspace() {
       projectResult,
       taskResult,
       peopleResult,
-      { data: notificationRows },
+      recentAlerts,
+      unreadAlerts,
       teamResult,
       membershipResult,
     ] = await Promise.all([
-      loadWorkspaceRows(client
-        .from("projects")
-        .select("*, project_phases(*), project_members(user_id), revisions(*)", { count: "exact" }).order("id")),
-      loadWorkspaceRows(client.from("tasks").select("*", { count: "exact" }).order("id")),
-      loadWorkspaceRows(client.from("users").select("id,name,email,role,active,avatar_url", { count: "exact" }).eq("active", true).order("id")),
+      loadWorkspaceRows(
+        client
+          .from("projects")
+          .select(
+            "*, project_phases(*), project_members(user_id), revisions(*)",
+            { count: "exact" },
+          )
+          .order("id"),
+      ),
+      loadWorkspaceRows(
+        client.from("tasks").select("*", { count: "exact" }).order("id"),
+      ),
+      loadWorkspaceRows(
+        client
+          .from("users")
+          .select("id,name,email,role,active,avatar_url", { count: "exact" })
+          .in("active", currentRole === "Admin" || currentRole === "Operations Lead" ? [true,false] : [true])
+          .order("id"),
+      ),
       client
         .from("notifications")
         .select("*")
         .eq("user_id", profile.id)
         .order("created_at", { ascending: false })
         .limit(100),
-      loadWorkspaceRows(client.from("teams").select("*", { count: "exact" }).order("id")),
-      loadWorkspaceRows(client.from("team_members").select("*", { count: "exact" }).order("id")),
+      loadWorkspaceRows(
+        client
+          .from("notifications")
+          .select("*", { count: "exact" })
+          .eq("user_id", profile.id)
+          .is("read_at", null)
+          .order("id"),
+      ),
+      loadWorkspaceRows(
+        client.from("teams").select("*", { count: "exact" }).order("id"),
+      ),
+      loadWorkspaceRows(
+        client.from("team_members").select("*", { count: "exact" }).order("id"),
+      ),
     ]);
 
+    if (version !== fetchVersion.current) return;
+    const notificationRows =
+      recentAlerts.error || unreadAlerts.error
+        ? undefined
+        : [...(recentAlerts.data ?? []), ...(unreadAlerts.data ?? [])].sort(
+            (a, b) => b.created_at.localeCompare(a.created_at),
+          );
     if (projectResult.error || taskResult.error || peopleResult.error) {
-      setConnectionError("Could not load workspace data. Refresh to retry; dashboard totals are unavailable.");
+      setConnectionError(
+        "Could not load workspace data. Refresh to retry; dashboard totals are unavailable.",
+      );
       setReady(true);
       return;
     }
     setConnectionError("");
-    const directory = accessibleTeamDirectory(currentRole, profile.id, teamResult.data ?? [], membershipResult.data ?? []);
-    setTeams([...directory.teams].sort((a,b) => a.name.localeCompare(b.name)));
+    const directory = accessibleTeamDirectory(
+      currentRole,
+      profile.id,
+      teamResult.data ?? [],
+      membershipResult.data ?? [],
+    );
+    setTeams([...directory.teams].sort((a, b) => a.name.localeCompare(b.name)));
     setTeamMembers(directory.memberships);
-    setTeamError(teamResult.error || membershipResult.error ? "Could not load teams. Refresh to try again." : "");
+    setTeamError(
+      teamResult.error || membershipResult.error
+        ? "Could not load teams. Refresh to try again."
+        : "",
+    );
 
+    const roster: User[] = peopleResult.data ?? [];
+    setPastStaff(roster.filter(u=>!u.active).map(({id,name,role})=>({id,name,role,active:false,email:null})));
     applyData(
       projectResult.data ?? [],
       taskResult.data ?? [],
-      peopleResult.data ?? [],
-      notificationRows ?? [],
+      roster.filter(u=>u.active),
+      notificationRows,
       directory.personIds,
     );
     setReady(true);
@@ -425,12 +533,20 @@ export function useWorkspace() {
       void fetchData();
     }, 0);
 
+    const periodic = window.setInterval(() => {
+      if (!document.hidden) scheduleRefresh();
+    }, 90000);
+    window.addEventListener("focus", scheduleRefresh);
+    window.addEventListener("online", scheduleRefresh);
     // Do NOT request notification permission here — browsers require a user click.
     return () => {
+      window.clearInterval(periodic);
+      window.removeEventListener("focus", scheduleRefresh);
+      window.removeEventListener("online", scheduleRefresh);
       window.clearTimeout(timer);
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     };
-  }, [fetchData]);
+  }, [fetchData, scheduleRefresh]);
 
   // Realtime: projects + tasks + notifications
   useEffect(() => {
@@ -453,6 +569,8 @@ export function useWorkspace() {
             const deadlineChanged = previous?.deadline !== updated.deadline;
             const changed =
               previous &&
+              !["in_review", "revisions"].includes(previous.status ?? "") &&
+              !["in_review", "revisions"].includes(updated.status ?? "") &&
               (previous.name !== updated.name ||
                 previous.status !== updated.status ||
                 previous.priority !== updated.priority ||
@@ -479,10 +597,7 @@ export function useWorkspace() {
         (payload) => {
           const task = payload.new as TaskRowData;
           taskDeadlineRef.current.set(String(task.id), task.due_at);
-          if (
-            roleRef.current !== "Team Member" &&
-            !task.assignee_id
-          ) {
+          if (roleRef.current !== "Team Member" && !task.assignee_id) {
             sendBrowserNotification("New task created", {
               body: task.title,
               tag: `task-created-${task.id}`,
@@ -548,7 +663,8 @@ export function useWorkspace() {
           if (!newNotif?.title) return;
 
           const signature = notificationSignature(newNotif);
-          const notificationKey = newNotif.id || signature;
+          const notificationKey =
+            taskEventKey(newNotif) || newNotif.id || signature;
 
           setNotifications((prev) => {
             const alreadyPresent = prev.some(
@@ -573,8 +689,6 @@ export function useWorkspace() {
               tag: `rs-notif-${notificationKey}`,
             });
           }
-
-          scheduleRefresh();
         },
       )
       .on(
@@ -588,14 +702,30 @@ export function useWorkspace() {
         (payload) => {
           const updated = payload.new as Notification;
           if (!updated?.id) return;
+          if (taskEventKey(updated)) {
+            scheduleRefresh();
+            return;
+          }
           setNotifications((prev) =>
             prev.map((n) => (n.id === updated.id ? { ...n, ...updated } : n)),
           );
-          scheduleRefresh();
         },
       )
-      .on("postgres_changes", { event: "*", schema: "public", table: "teams" }, scheduleRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "team_members" }, scheduleRefresh)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "users" },
+        scheduleRefresh,
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "teams" },
+        scheduleRefresh,
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "team_members" },
+        scheduleRefresh,
+      )
       .subscribe();
 
     return () => {
@@ -612,7 +742,10 @@ export function useWorkspace() {
       const now = Date.now();
       for (const task of tasks) {
         // Only alert on tasks assigned to the current user
-        if (roleRef.current === "Team Member" && task.assignee_id !== profileId) {
+        if (
+          roleRef.current === "Team Member" &&
+          task.assignee_id !== profileId
+        ) {
           continue;
         }
 
@@ -659,6 +792,7 @@ export function useWorkspace() {
     projects,
     tasks,
     people,
+    pastStaff,
     notifications,
     teams,
     teamMembers,

@@ -13,7 +13,7 @@ function load(file) {
   if (cache.has(file)) return cache.get(file);
   let source = readFileSync(file, "utf8");
   if (file.endsWith("use-workspace.ts"))
-    source += "\nexport { mapProjects, mapTasks };";
+    source += "\nexport { mapProjects, mapTasks, dedupeNotifications };";
   const output = ts.transpileModule(source, {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
@@ -259,7 +259,12 @@ assert.doesNotMatch(html, /Request Changes|New Project/);
 const leaderHtml = renderToStaticMarkup(React.createElement(Dashboard, {
   projects, tasks, role: "Project Leader", profileId: "member", userName: "Sample Leader", setView() {}, notify() {},
 }));
-assert.match(leaderHtml, /Request Changes/);
+assert.doesNotMatch(leaderHtml, /Request Changes/, "Leads cannot approve their own personal task");
+const assignedReview = {...tasks.find(t=>t.status==="in_review"),project_id:"led",assignee_id:"other"};
+const scopedLead = renderToStaticMarkup(React.createElement(Dashboard, {
+  projects, tasks:[assignedReview], role:"Project Leader", profileId:"member", userName:"Sample Leader", setView(){}, notify(){},
+}));
+assert.match(scopedLead, /Request Changes/, "Leads can review submissions in projects they lead");
 assert.match(leaderHtml, /New Project/);
 const emptyHtml = renderToStaticMarkup(React.createElement(Dashboard, {
   projects: [], tasks: [], role: "Team Member", profileId: "member", userName: "Sample Member", setView() {}, notify() {},
@@ -454,8 +459,44 @@ assert.equal(failedLoad.data, null);
 assert.match(failedLoad.error.message, /Failed query/);
 console.log("Accuracy and access checks passed: ID-only tasks, task-linked projects, private department scope, calendar-day project deadlines, complete pagination, and load errors.");
 
+{
+ const sharedLead = departmentRows.map(d=>({...d,leader_id:"ops"}));
+ const project = {id:"new",leader_id:"ops",project_members:[{user_id:"member"}]};
+ const { department, performance: stats }=load(resolve(root,"lib/quality.ts"));
+ assert.equal(department(project,"ops",sharedLead,membershipRows),"own");
+ assert.equal(department({...project,project_members:[]},"ops",sharedLead,membershipRows),"other");
+ assert.equal(scopeWorkspaceToTeam(sharedLead[2],membershipRows,[],[project],[],sharedLead).projects.length,0);
+ const sample={role:"Operations Lead",me:"ops",people:[{id:"ops",active:true}],pastStaff:[{id:"past",active:false}],teams:sharedLead,members:membershipRows,projects:[project],tasks:[{project_id:"new",assignee_id:"past",status:"completed"}]};
+ assert.equal(stats(sample,[],0,"own").find(r=>r.user.id==="past").finished.length,1);
+ assert.equal(stats({...sample,role:"Team Member"},[],0,"all").length,1);
+}
 const crossTeamProject = {id:"cross-team",team_id:"own",leader_id:"outsider",project_members:[{user_id:"member"}]};
 const crossTeamScope = scopeWorkspaceToTeam({id:"own",leader_id:"leader"}, membershipRows, [], [crossTeamProject], [{id:"member"},{id:"leader"},{id:"outsider"}]);
 assert.ok(crossTeamScope.people.some(person => person.id === "outsider"));
 assert.ok(!crossTeamScope.teamPeople.some(person => person.id === "outsider"));
 assert.match(html, /My Projects/);
+{
+ const assigned = {id:"project",team_id:"other",project_members:[{user_id:"member"}]};
+ assert.equal(scopeWorkspaceToTeam(departmentRows[0],membershipRows,[],[assigned],[]).projects.length,0);
+ const { department } = load(resolve(root,"lib/quality.ts"));
+ assert.equal(department(assigned,"member",departmentRows,membershipRows),"other");
+ assert.equal(department({...assigned,team_id:null},"outsider",departmentRows,membershipRows),"own");
+ assert.equal(department({...assigned,team_id:null,project_members:[{user_id:"member"},{user_id:"other"}]},"outsider",departmentRows,membershipRows),"other");
+ assert.equal(department({...assigned,team_id:null},"outsider",departmentRows.slice(0,1),membershipRows),"own");
+}
+
+{
+  const {dedupeNotifications} = load(resolve(root, "hooks/use-workspace.ts"));
+  const generic = {id:"1",user_id:"u",entity_type:"task",entity_id:"t",created_at:"2026-12-21T10:00:00Z",type:"task_status_changed"};
+  const specific = {...generic,id:"2",type:"task_review",read_at:generic.created_at};
+  for (const rows of [[generic,specific],[specific,generic]]) {
+    const [n] = dedupeNotifications(rows);
+    assert.equal(n.type,"task_review");
+    assert.deepEqual(n.groupIds.sort(),["1","2"]);
+    assert.equal(n.read_at,null);
+  }
+  assert.equal(dedupeNotifications([generic,specific,{...generic,id:"3",user_id:"v"},{...generic,id:"4",created_at:"later"}]).length,3);
+  const assignment={...generic,type:"task_assigned"};
+  assert.equal(dedupeNotifications([assignment,{...assignment,id:"5"}]).length,1);
+  console.log("Task notification grouping passed");
+}

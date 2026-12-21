@@ -52,6 +52,7 @@ export async function POST(request: Request) {
     .from("users")
     .select("role")
     .eq("auth_user_id", authData.user.id)
+    .eq("active",true)
     .single();
 
   if (profile?.role !== "admin")
