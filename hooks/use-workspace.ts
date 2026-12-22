@@ -43,6 +43,8 @@ type ProjectRow = {
   archived_at?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+  brief_version?: number | null;
+  brief_updated_at?: string | null;
 };
 type TaskRowData = {
   id: string | number;
@@ -121,6 +123,8 @@ function mapProjects(
       archived_at: project.archived_at ?? null,
       created_at: project.created_at ?? undefined,
       updated_at: project.updated_at ?? undefined,
+      brief_version: project.brief_version ?? null,
+      brief_updated_at: project.brief_updated_at ?? null,
       phase: phase?.name ?? "Requirements",
       revision: project.revisions?.length
         ? `R${Math.max(...project.revisions.map((item: ProjectRevisionRow) => item.number))}`

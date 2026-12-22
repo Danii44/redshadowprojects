@@ -1,3 +1,4 @@
+import { BriefTag } from "./brief-tag";
 import { AlertTriangle, Clock, Edit2, Eye, FileText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Pill } from "@/components/ui/pill";
@@ -225,6 +226,7 @@ export function ProjectTableRow({
                     {project.code}
                   </span>
                 )}
+                <BriefTag project={project} />
               </div>
               {project.created_at && (
                 <span className="text-[11px] font-normal text-muted-foreground pl-4.5">

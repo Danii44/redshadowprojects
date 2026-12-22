@@ -98,6 +98,8 @@ export interface ProjectRow {
   archived_at?: string | null;
   created_at?: string;
   updated_at?: string;
+  brief_version?: number | null;
+  brief_updated_at?: string | null;
   project_phases?: ProjectPhase[];
   project_members?: ProjectMember[];
   revisions?: Revision[];
