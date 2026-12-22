@@ -15,10 +15,11 @@ export type QAEvent = {
   actor?: string;
   name: string;
   at: string;
-  action: QaAction | "opened" | "reset";
+  action: QaAction | "opened" | "reset" | "admin_delivery";
   data: {
     designerName?: string;
     note?: string;
+    from?: string;
     entry?: number;
     pass?: boolean;
     folder?: string;
@@ -54,6 +55,7 @@ export const actions = {
   release: "Release approved",
   return: "Changes requested",
   reset: "Sign-off reset",
+  admin_delivery: "Delivered by admin (QA override)",
 };
 export type Workspace = {
   projects: Project[];

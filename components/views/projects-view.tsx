@@ -436,6 +436,17 @@ export function ProjectsView({
     else window.location.reload();
   };
 
+  // Admins may deliver without a QA release (the database records it in the QA history).
+  // Team leads still need the QA sheet + release. Ask the admin to confirm the override.
+  const confirmAdminDelivery = async (projectId: string, status?: string): Promise<boolean> => {
+    if (role !== "Admin" || !supabase || !status || !["delivered", "closed", "completed"].includes(status)) return true;
+    const { data } = await supabase.from("project_quality").select("stage").eq("project_id", projectId).maybeSingle();
+    if (data?.stage === "released") return true;
+    return window.confirm(
+      "QA release is not complete for this project.\n\nMark it as " + status + " anyway as admin? This is recorded in the QA history.",
+    );
+  };
+
   const updateProjectQuickly = async (
     projectId: string,
     update: { status?: string; leader_id?: string | null; deadline?: string | null },
@@ -444,6 +455,7 @@ export function ProjectsView({
       notify("You don't have permission to edit this project.");
       return false;
     }
+    if (!(await confirmAdminDelivery(projectId, update.status))) return false;
 
     const { error } = await supabase
       .from("projects")
@@ -452,7 +464,7 @@ export function ProjectsView({
 
     if (error) {
       if (onQuality && error.message.includes("QA sheet")) onQuality(projectId);
-      notify(error.message.includes("QA sheet") ? "Complete the QA sheet before delivery." : error.message);
+      notify(error.message.includes("QA sheet") ? (role === "Admin" ? "Admin delivery override is not active yet – run the 20261222b_admin_delivery_override.sql migration." : "Complete the QA sheet before delivery.") : error.message);
       return false;
     }
     notify("Project updated");
@@ -673,6 +685,10 @@ export function ProjectsView({
       updated_at: new Date().toISOString(),
     };
 
+    if (typeof updatePayload.status === "string" && !(await confirmAdminDelivery(activeProject.id, updatePayload.status))) {
+      setSavingDetails(false);
+      return;
+    }
     const client = supabase;
     const saveDetails = async () => {
       const query = client.from("projects").update(updatePayload).eq("id", activeProject.id);

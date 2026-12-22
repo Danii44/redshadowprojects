@@ -100,6 +100,11 @@ export function AgingOrdersQueue({
       return;
     }
 
+    if (role === "Admin") {
+      const { data: qa } = await supabase.from("project_quality").select("stage").eq("project_id", projectId).maybeSingle();
+      if (qa?.stage !== "released" && !window.confirm(`QA release is not complete for ${projectName}.\n\nMark it as delivered anyway as admin? This is recorded in the QA history.`)) return;
+    }
+
     setDeliveringId(projectId);
     try {
       // 1. Mark project as delivered
