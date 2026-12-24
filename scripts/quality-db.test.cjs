@@ -54,6 +54,7 @@ const assert = require("node:assert/strict");
     "20261218_messaging_reviews",
     "20261221_task_workflow",
     "20261222_quality_operations",
+    "20261224_qa_remove_studio_folder",
   ])
     await run(fs.readFileSync("supabase/migrations/" + file + ".sql", "utf8"));
   await run(
@@ -140,9 +141,12 @@ const assert = require("node:assert/strict");
       tid +
       "'",
   );
+  await assert.rejects(
+    doQA("brief", { designer: uid(2), brief: "   " }),
+    /Brief required/,
+  );
   await doQA("brief", {
     designer: uid(2),
-    folder: "Studio",
     brief: "Build a bracket",
   });
   await assert.rejects(doQA("log", { note: "Resize" }, 1), /sheet changed/);
@@ -197,7 +201,6 @@ const assert = require("node:assert/strict");
   );
   const brief = JSON.stringify({
     designer: uid(2),
-    folder: "Design",
     brief: "Legacy project",
   });
   await run(

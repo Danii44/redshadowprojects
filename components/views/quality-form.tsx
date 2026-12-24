@@ -36,7 +36,6 @@ export function QualityForm({
   const [brief, setBrief] = useState(
     s.brief || p.requirements || p.description || "",
   );
-  const [folder, setFolder] = useState(s.folder ?? "");
   const [note, setNote] = useState("");
   const [change, setChange] = useState("");
   const [values, setValues] = useState<Check[]>(() =>
@@ -123,7 +122,6 @@ export function QualityForm({
               save("brief", {
                 designer,
                 brief: brief.trim(),
-                folder: folder.trim(),
                 note: name(designer),
               });
             }}
@@ -146,16 +144,6 @@ export function QualityForm({
               </select>
             </label>
             <label>
-              Studio folder
-              <input
-                required
-                maxLength={400}
-                value={folder}
-                placeholder="Folder path or link…"
-                onChange={(e) => setFolder(e.target.value)}
-              />
-            </label>
-            <label>
               Deliverables & client requirements
               <textarea
                 required
@@ -165,9 +153,12 @@ export function QualityForm({
                 onChange={(e) => setBrief(e.target.value)}
               />
             </label>
+            {brief.trim().length > 4000 && (
+              <p role="alert">Shorten the brief to 4,000 characters or fewer.</p>
+            )}
             <button
               className="qa-btn qa-primary"
-              disabled={busy || !brief.trim() || !folder.trim() || !designer}
+              disabled={busy || !brief.trim() || brief.trim().length > 4000 || !designer}
             >
               Send brief to admins
             </button>
@@ -178,7 +169,6 @@ export function QualityForm({
             <p className="whitespace-pre-wrap">
               {s.brief || "Awaiting the opening brief."}
             </p>
-            <p>Folder · {s.folder || "Pending"}</p>
           </>
         )}
       </section>
@@ -372,7 +362,6 @@ export function QualityForm({
                 <details className="qa-hide">
                   <summary>Submitted brief</summary>
                   <p>{h.data.brief}</p>
-                  <p>{h.data.folder}</p>
                 </details>
               )}
               {h.data.checks && (

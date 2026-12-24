@@ -46,9 +46,8 @@ const { chromium, expect } = require("@playwright/test"),
       await p.getByLabel("Department").selectOption("all");
       await shot("queue");
       await click(/Drive housing/);
-      await p
-        .getByLabel("Studio folder")
-        .fill("Design / Drive housing / Final");
+      await expect(p.getByLabel("Studio folder")).toHaveCount(0);
+      await expect(btn(/Send brief/)).toBeEnabled();
       await click(/Send brief/);
       await p.getByLabel(/Work completed/).fill("Checked mounting tolerance");
       await click(/Add entry/);

@@ -6,7 +6,7 @@ export const checks = [
   "2D drawings, GD&T, title blocks and BOM reviewed",
   "Required STEP, STL, DXF, PDF and render exports generated",
   "Prototype or test print checked",
-  "Final files uploaded to the studio folder with clean names",
+  "Final files shared via Zoho Cliq with clear names",
 ];
 export type Check = { answer: string; note: string };
 export type QaAction =
@@ -22,7 +22,6 @@ export type QAEvent = {
     from?: string;
     entry?: number;
     pass?: boolean;
-    folder?: string;
     brief?: string;
     checks?: Check[];
   };
@@ -34,7 +33,6 @@ export type Sheet = {
   stage: "brief" | "work" | "verify" | "release" | "released";
   designer_id?: string;
   brief?: string;
-  folder?: string;
   checks?: Check[];
   history: QAEvent[];
 };
@@ -134,7 +132,6 @@ export function emptySheet(id: string): Sheet {
 export type Payload = {
   designer?: string;
   brief?: string;
-  folder?: string;
   note?: string;
   checks?: Check[];
   entry?: number;
@@ -166,7 +163,6 @@ export function demoAction(
       ? {
           stage: "work",
           designer_id: d.designer,
-          folder: d.folder,
           brief: d.brief,
         }
       : action === "design"
