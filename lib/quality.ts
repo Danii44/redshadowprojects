@@ -24,6 +24,7 @@ export type QAEvent = {
     pass?: boolean;
     brief?: string;
     checks?: Check[];
+    startChecklist?: string;
   };
   version: number;
 };

@@ -138,7 +138,7 @@ export function MilestonePanel({
         ))}
       {running && canEdit && !closed && stage !== "released" && !editing && (
         <p className="qa-muted">
-          Finish the QA sheet for this milestone (work log → checklist → verification → release), then deliver it here.
+          Fill the Delivery checklist below and press Release, then deliver this milestone here.
           {isAdmin ? " Admins can deliver without the release; it is logged." : ""}
         </p>
       )}

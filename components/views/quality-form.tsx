@@ -40,7 +40,7 @@ export function QualityForm({
   if (s.designer_id) designers.add(s.designer_id);
   const lead = manages(p, w);
   const { kickoffs, milestones, available } = useMilestoneData();
-  const options = w.people.filter((u) => designers.has(u.id) || u.id === w.me);
+  const options = w.people.filter((u) => designers.has(u.id) || (lead && u.id === w.me));
   const [designer, setDesigner] = useState(
     s.designer_id ?? (options.length === 1 ? options[0].id : designers.has(w.me) ? w.me : ""),
   );
@@ -77,16 +77,18 @@ export function QualityForm({
       else if (c.answer === "N/A" && !c.note.trim()) list.push(`Check ${i + 1} – N/A needs a short reason.`);
     });
     if (!note.trim()) list.push("Write what was done / delivered (box at the bottom).");
-    if (designer && available) {
-      const k = kickoffs.find((x) => x.project_id === p.id && x.user_id === designer);
-      const st = kickoffState(k, p.brief_version, milestone?.seq);
-      if (st !== "clear")
-        list.push(
-          `${name(designer)}'s start checklist is “${kickoffLabel[st]}” – it must be “Clear to start” (see Team start checklist above).`,
-        );
-    }
     return list;
   }
+  // Start checklist is information only: shown, never blocks the release (Danish, 25 Dec 2026).
+  const kickoffInfo = available
+    ? options
+        .filter((u) => u.id !== p.leader_id || u.id === designer)
+        .map((u) => {
+          const k = kickoffs.find((x) => x.project_id === p.id && x.user_id === u.id);
+          return { name: u.name, state: kickoffState(k, p.brief_version, milestone?.seq) };
+        })
+        .filter((x) => x.state !== "clear")
+    : [];
 
   async function release() {
     setError("");
@@ -269,6 +271,12 @@ export function QualityForm({
                 ))}
               </details>
             )}
+            {kickoffInfo.length > 0 && (
+              <p className="qa-muted">
+                Start checklist (for information, does not block):{" "}
+                {kickoffInfo.map((x) => `${x.name} – ${kickoffLabel[x.state]}`).join(" · ")}
+              </p>
+            )}
             <button className="qa-btn qa-primary" disabled={sending || busy} onClick={release}>
               {sending ? "Releasing…" : "Release for delivery"}
             </button>
@@ -306,6 +314,7 @@ export function QualityForm({
             <div>
               {actions[h.action] ?? h.action} · {h.name}
               {h.data.note && <small>{h.data.note}</small>}
+              {h.data.startChecklist && <small>Start checklist: {h.data.startChecklist}</small>}
               {h.data.checks && (
                 <details>
                   <summary>Checklist</summary>

@@ -269,8 +269,8 @@ export function KickoffLeadPanel({
       <h3>Team start checklist</h3>
       <p className="qa-muted">
         Each designer confirms the brief, files, requirements, deliverables and deadline before starting
-        {m ? ` milestone ${m.seq}` : ""}{p.brief_version ? ` (brief v${p.brief_version})` : ""}. The pre-delivery checklist can only be
-        signed when the responsible designer is “Clear to start”.
+        {m ? ` milestone ${m.seq}` : ""}{p.brief_version ? ` (brief v${p.brief_version})` : ""}. For information only – it never
+        blocks a release or a status change; it shows who has not confirmed yet.
       </p>
       {ids.map((uid) => {
         const k = kickoffs.find((x) => x.project_id === p.id && x.user_id === uid);
