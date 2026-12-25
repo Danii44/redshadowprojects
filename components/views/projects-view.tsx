@@ -6,6 +6,7 @@ import { ArrowUpDown, Plus, Search, SlidersHorizontal } from "lucide-react";
 import type { Project, Role, Team, TeamMember, Task, User } from "@/lib/types";
 import { canEdit, isProjectInRevision, isProjectLate, normalizeProjectStatus } from "@/lib/utils";
 import { projectDepartmentIds } from "@/lib/team-scope";
+import { projectTeamId, teamRank, teamShortName, teamTone } from "@/lib/discipline";
 import { supabase } from "@/lib/supabase";
 import { ProjectCreateModal } from "./project-create-modal";
 import {
@@ -100,6 +101,22 @@ export function ProjectsView({
   const [searchQuery, setSearchQuery] = useQueueField("Projects","search","");
   const [sortBy, setSortBy] = useQueueField<ProjectSortMode>("Projects","sort","status_workflow");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [discipline, setDiscipline] = useState<string>(() => {
+    if (typeof window === "undefined") return "all";
+    try {
+      return window.localStorage.getItem("rs_project_department") || "all";
+    } catch {
+      return "all";
+    }
+  });
+  const chooseDiscipline = (d: string) => {
+    setDiscipline(d);
+    try {
+      window.localStorage.setItem("rs_project_department", d);
+    } catch {
+      /* storage unavailable */
+    }
+  };
 
   // Visible column customization settings (defaults to client: false, category: true, initialized from localStorage)
   const STORAGE_KEY = "rs_project_visible_columns_v3";
@@ -266,11 +283,20 @@ export function ProjectsView({
   }, [initialProjectId, onClearInitialProject, projects]);
 
   const query = searchQuery.trim().toLowerCase();
-  const searchedProjects = projects.filter(project =>
+  const textMatched = projects.filter(project =>
     [project.name, project.code, project.client, project.leader, project.type,
       ...(project.members ?? []).map(member => member.name)]
       .some(value => (value ?? "").toLowerCase().includes(query)),
   );
+  // Department split (Danish, 26 Dec 2026): Mechanical / Electrical-PCB / Render, by project team.
+  const isActiveStatus = (p: Project) => !["delivered", "closed", "cancelled"].includes(normalizeProjectStatus(p.status));
+  const deptButtons = teams
+    .map((t) => ({ id: t.id, name: t.name, active: textMatched.filter((p) => projectTeamId(p, teams) === t.id && isActiveStatus(p)).length, total: textMatched.filter((p) => projectTeamId(p, teams) === t.id).length }))
+    .filter((b) => b.total > 0)
+    .sort((a, b) => teamRank(a.name) - teamRank(b.name));
+  const dept = discipline === "all" || deptButtons.some((b) => b.id === discipline) ? discipline : "all";
+  const searchedProjects =
+    dept === "all" ? textMatched : textMatched.filter((p) => projectTeamId(p, teams) === dept);
 
   const statusCounts = {
     priority: searchedProjects.filter((p) => {
@@ -941,6 +967,26 @@ export function ProjectsView({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Mechanical / Electrical orders */}
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Order type">
+        {[
+          { id: "all", label: "All orders", active: textMatched.filter(isActiveStatus).length, tone: "border-primary bg-primary/15 text-primary" },
+          ...deptButtons.map((b) => ({ id: b.id, label: teamShortName(b.name), active: b.active, tone: teamTone(b.name) })),
+        ].map((b) => (
+          <button
+            key={b.id}
+            type="button"
+            aria-pressed={dept === b.id}
+            onClick={() => chooseDiscipline(b.id)}
+            className={`rounded-full border px-4 py-1.5 text-xs font-bold transition ${
+              dept === b.id ? b.tone : "border-border text-muted-foreground hover:bg-hover"
+            }`}
+          >
+            {b.label} <span className="font-normal opacity-70">({b.active} active)</span>
+          </button>
+        ))}
       </div>
 
       {/* Fiverr Style Filter Pills */}

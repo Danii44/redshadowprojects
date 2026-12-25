@@ -13,7 +13,8 @@ import {
   ListTodo,
   Bot,
 } from "lucide-react";
-import type { Project, Role, Task, User, View } from "@/lib/types";
+import type { Project, Role, Task, Team, User, View } from "@/lib/types";
+import { DepartmentCards } from "@/components/dashboard/department-cards";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { ApprovalPanel } from "@/components/dashboard/approval-panel";
 import { StatusOverview } from "@/components/dashboard/status-overview";
@@ -59,6 +60,11 @@ interface DashboardProps {
     task: Task,
     nextState: "Completed" | "Open",
   ) => void | Promise<void>;
+  /** Department cards (Mechanical / PCB / Render) */
+  teams?: Team[];
+  allProjects?: Project[];
+  selectedTeamId?: string;
+  onTeamChange?: (teamId: string) => void;
 }
 
 export function Dashboard({
@@ -78,6 +84,10 @@ export function Dashboard({
   onReviewDecision,
   notify = () => { },
   onRefresh,
+  teams = [],
+  allProjects,
+  selectedTeamId = "all",
+  onTeamChange,
 }: DashboardProps) {
   const [now, setNow] = React.useState(() => Date.now());
   const [tableStatus, setTableStatus] = React.useState<string>("priority");
@@ -305,6 +315,15 @@ export function Dashboard({
           tasks={visibleTasks}
           projects={projects}
         />
+        {!member && viewMode === "overview" && teams.length > 0 && (
+          <DepartmentCards
+            projects={allProjects ?? projects}
+            teams={teams}
+            selectedTeamId={selectedTeamId}
+            onTeamChange={onTeamChange}
+            now={now}
+          />
+        )}
         <div
           className={`studio-metrics ${member ? "studio-metrics--member" : ""}`}
         >

@@ -1,8 +1,12 @@
 import type { Project, Role, Task, Team, TeamMember, User } from "@/lib/types";
+import { categoryTeamId } from "@/lib/discipline";
 
 /** Use the selected department first, then project staff and finally task assignees. */
 export function projectDepartmentIds(project: Project, teams: Team[], memberships: TeamMember[], tasks: Task[] = []) {
   if (project.team_id) return new Set([project.team_id]);
+  // No team set: the category decides (Electronics → PCB, Render/Animation → Render, else Mechanical).
+  const byCategory = categoryTeamId(project, teams);
+  if (byCategory) return new Set([byCategory]);
   const assignedUserIds = new Set([
     project.leader_id,
     ...(project.project_members ?? []).map(member => member.user_id),

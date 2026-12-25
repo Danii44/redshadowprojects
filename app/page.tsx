@@ -540,6 +540,15 @@ export default function Home() {
           <div key={view} className="workspace-view">
             {view === "Dashboard" && (
               <Dashboard
+                teams={teams}
+                allProjects={role === "Team Member" ? memberAssignedProjects : projects}
+                selectedTeamId={selectedTeam?.id ?? "all"}
+                onTeamChange={(id) => {
+                  setSelectedTeamId(id);
+                  setSelectedProjectId(null);
+                  setSelectedTaskId(null);
+                  setTaskSearch("");
+                }}
                 teamName={selectedTeam?.name ?? "All departments"}
                 teamPeople={dashboardTeamPeople}
                 onTaskQueue={(focus) => {

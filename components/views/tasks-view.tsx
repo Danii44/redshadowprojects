@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { matchesTaskFocus, TASK_FOCUS_LABELS, type TaskFocus } from "@/lib/task-focus";
 import { scopeWorkspaceToTeam } from "@/lib/team-scope";
+import { teamRank, teamShortName, teamTone } from "@/lib/discipline";
 import { isActiveProject } from "@/components/dashboard/data";
 import { TaskDeadlineEditor } from "@/components/tasks/task-deadline-editor";
 import { TaskCard } from "@/components/task-card";
@@ -568,7 +569,26 @@ export function TasksView({
             />
           </div>
 
-          {onTeamChange && <label className="task-team-filter">
+          {onTeamChange && teams.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Department">
+              {[{ id: "all", name: "All" }, ...[...teams].sort((a, b) => teamRank(a.name) - teamRank(b.name))].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={selectedTeamId === t.id}
+                  onClick={() => { onTeamChange(t.id); setSelectedPersonId("all"); setPage(1); }}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+                    selectedTeamId === t.id
+                      ? t.id === "all" ? "border-primary bg-primary/15 text-primary" : teamTone(t.name)
+                      : "border-border text-muted-foreground hover:bg-hover"
+                  }`}
+                >
+                  {t.id === "all" ? "All departments" : teamShortName(t.name)}
+                </button>
+              ))}
+            </div>
+          )}
+          {onTeamChange && <label className="task-team-filter sr-only">
             <span className="sr-only">Department team</span>
             <select aria-label="Filter tasks by department team" value={selectedTeamId}
               onChange={event => { onTeamChange(event.target.value); setSelectedPersonId("all"); setPage(1); }}
