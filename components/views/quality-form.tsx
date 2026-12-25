@@ -1,13 +1,11 @@
 import { useState } from "react";
+import { supabase } from "@/lib/supabase";
 import {
   actions,
   checks,
   eligible,
   manages,
-  pendingLog,
-  lastReset,
   stages,
-  validChecks,
   type Check,
   type Workspace,
   type QaAction,
@@ -15,6 +13,16 @@ import {
   type Sheet,
 } from "@/lib/quality";
 import type { Project } from "@/lib/types";
+import { currentMilestone, kickoffLabel, kickoffState, projectMilestones, useMilestoneData } from "@/lib/milestones";
+import { MilestonePanel } from "./milestone-panel";
+import { KickoffLeadPanel } from "./kickoff-checklist";
+
+/**
+ * Simple QA sheet (Danish, 25 Dec 2026): one screen for the team lead.
+ *   Responsible designer + 6 checks (Yes / N/A with reason) + "what was done" → Release for delivery.
+ * Every missing item is listed in plain words next to the button, so nobody is left guessing.
+ * Older multi-step records still show in the history.
+ */
 export function QualityForm({
   p,
   s,
@@ -30,42 +38,96 @@ export function QualityForm({
 }) {
   const designers = eligible(p, w.tasks);
   if (s.designer_id) designers.add(s.designer_id);
+  const lead = manages(p, w);
+  const { kickoffs, milestones, available } = useMilestoneData();
+  const options = w.people.filter((u) => designers.has(u.id) || u.id === w.me);
   const [designer, setDesigner] = useState(
-    s.designer_id ?? (designers.has(w.me) ? w.me : ""),
+    s.designer_id ?? (options.length === 1 ? options[0].id : designers.has(w.me) ? w.me : ""),
   );
-  const [brief, setBrief] = useState(
-    s.brief || p.requirements || p.description || "",
-  );
+  const [values, setValues] = useState<Check[]>(() => checks.map((_, i) => s.checks?.[i] ?? { answer: "", note: "" }));
   const [note, setNote] = useState("");
   const [change, setChange] = useState("");
-  const [values, setValues] = useState<Check[]>(() =>
-    checks.map((_, i) => s.checks?.[i] ?? { answer: "", note: "" }),
-  );
-  const lead = manages(p, w);
-  const pending = pendingLog(s);
-  const cycle = lastReset(s);
-  const name = (id?: string) =>
-    w.people.find((u) => u.id === id)?.name ?? "Unassigned";
+  const [missing, setMissing] = useState<string[]>([]);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const name = (id?: string | null) => w.people.find((u) => u.id === id)?.name ?? "Unassigned";
 
-  const log = s.history.filter((e) => e.action === "log");
   const unfinished = w.tasks.filter(
-    (t) =>
-      t.project_id === p.id &&
-      !["closed", "completed", "cancelled"].includes(t.status),
+    (t) => t.project_id === p.id && !["closed", "completed", "cancelled"].includes(t.status),
   );
   const revisionPending =
     p.status === "revisions" ||
-    p.revisions?.some(
-      (r) =>
-        !["approved", "completed", "closed", "cancelled"].includes(r.state),
-    );
+    p.revisions?.some((r) => !["approved", "completed", "closed", "cancelled"].includes(r.state));
   const closed = ["delivered", "closed", "cancelled"].includes(p.status ?? "");
   const active = lead && !closed;
-  const edit = active && s.stage === "work";
+  const released = s.stage === "released";
+  const milestone = currentMilestone(projectMilestones(milestones, p.id));
+  const lastRelease = [...s.history].reverse().find((h) => h.action === "release");
+
   const setCheck = (i: number, field: keyof Check, value: string) =>
-    setValues((old) =>
-      old.map((item, j) => (i === j ? { ...item, [field]: value } : item)),
+    setValues((old) => old.map((item, j) => (i === j ? { ...item, [field]: value } : item)));
+
+  function whatIsMissing() {
+    const list: string[] = [];
+    if (revisionPending) list.push("An open revision must be closed first (Reviews & revisions).");
+    if (!designer) list.push("Choose the responsible designer.");
+    values.forEach((c, i) => {
+      if (!c.answer) list.push(`Check ${i + 1} – answer Yes or N/A: “${checks[i]}”.`);
+      else if (c.answer === "N/A" && !c.note.trim()) list.push(`Check ${i + 1} – N/A needs a short reason.`);
+    });
+    if (!note.trim()) list.push("Write what was done / delivered (box at the bottom).");
+    if (designer && available) {
+      const k = kickoffs.find((x) => x.project_id === p.id && x.user_id === designer);
+      const st = kickoffState(k, p.brief_version, milestone?.seq);
+      if (st !== "clear")
+        list.push(
+          `${name(designer)}'s start checklist is “${kickoffLabel[st]}” – it must be “Clear to start” (see Team start checklist above).`,
+        );
+    }
+    return list;
+  }
+
+  async function release() {
+    setError("");
+    setDone("");
+    const list = whatIsMissing();
+    setMissing(list);
+    if (list.length || sending) return;
+    if (!supabase) return setError("No database connection.");
+    setSending(true);
+    const r = await supabase.rpc("submit_qa_release", {
+      pid: p.id,
+      expected: s.version,
+      designer,
+      checks: values,
+      note: note.trim(),
+    });
+    setSending(false);
+    if (r.error) return setError(r.error.message);
+    setDone(
+      milestone
+        ? "Released. Deliver the milestone in the Milestones box above."
+        : "Released. The project can now be marked Delivered.",
     );
+  }
+
+  async function markDelivered() {
+    if (!supabase || sending) return;
+    if (!window.confirm(`Mark ${p.code} ${p.name} as Delivered?`)) return;
+    setSending(true);
+    setError("");
+    const r = await supabase
+      .from("projects")
+      .update({ status: "delivered", updated_at: new Date().toISOString() })
+      .eq("id", p.id)
+      .select("id")
+      .single();
+    setSending(false);
+    if (r.error) return setError(r.error.message);
+    setDone("Project marked Delivered.");
+  }
+
   return (
     <article className="qa-sheet qa-stack">
       <div className="qa-line">
@@ -81,23 +143,12 @@ export function QualityForm({
       </div>
       <div className="qa-info">
         {[
-          [
-            "Opened",
-            p.created_at
-              ? new Date(p.created_at).toLocaleDateString()
-              : (p.start_date?.slice(0, 10) ?? "—"),
-          ],
           ["Client", p.client || "Restricted or unset"],
           ["Due", p.deadline?.slice(0, 10) ?? "No fixed date"],
-          ["Project owner", p.leader_id ? name(p.leader_id) : "Unassigned"],
-          [
-            "Assigned designers",
-            w.people
-              .filter((u) => designers.has(u.id))
-              .map((u) => u.name)
-              .join(", ") || "None assigned",
-          ],
-          ["QA status", stages[s.stage]],
+          ["Team lead", p.leader_id ? name(p.leader_id) : "Unassigned"],
+          ["People on project", options.map((u) => u.name).join(", ") || "None assigned"],
+          ["Brief", p.brief_version ? "v" + p.brief_version : "—"],
+          ["QA status", released ? "Released for delivery" : s.stage === "brief" ? "Not started" : stages[s.stage]],
         ].map(([label, v]) => (
           <div key={label}>
             <small>{label}</small>
@@ -105,169 +156,76 @@ export function QualityForm({
           </div>
         ))}
       </div>
-      {!active && s.stage !== "released" && (
-        <p className="qa-muted">
-          {closed
-            ? "Archived project"
-            : "The assigned lead or operations lead completes this record."}
-        </p>
-      )}
+
+      <MilestonePanel p={p} stage={s.stage} canEdit={lead || w.role === "Admin"} isAdmin={w.role === "Admin"} />
+      <KickoffLeadPanel p={p} tasks={w.tasks} people={w.people} canAnswer={lead || w.role === "Admin"} me={w.me} />
+
       <section className="qa-panel qa-stack">
-        <h3>1. Brief & ownership</h3>
-        {active && s.stage === "brief" ? (
-          <form
-            className="qa-stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              save("brief", {
-                designer,
-                brief: brief.trim(),
-                note: name(designer),
-              });
-            }}
-          >
-            <label>
-              Responsible designer
-              <select
-                required
-                value={designer}
-                onChange={(e) => setDesigner(e.target.value)}
-              >
-                <option value="">Choose an assigned designer</option>
-                {w.people
-                  .filter((u) => designers.has(u.id) || u.id === w.me)
-                  .map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              Deliverables & client requirements
-              <textarea
-                required
-                maxLength={4000}
-                rows={4}
-                value={brief}
-                onChange={(e) => setBrief(e.target.value)}
-              />
-            </label>
-            {brief.trim().length > 4000 && (
-              <p role="alert">Shorten the brief to 4,000 characters or fewer.</p>
-            )}
-            <button
-              className="qa-btn qa-primary"
-              disabled={busy || !brief.trim() || brief.trim().length > 4000 || !designer}
-            >
-              Send brief to admins
-            </button>
-          </form>
-        ) : (
-          <>
-            <p>Responsible designer · {name(s.designer_id)}</p>
-            <p className="whitespace-pre-wrap">
-              {s.brief || "Awaiting the opening brief."}
+        <h3>Delivery checklist{milestone ? ` – milestone ${milestone.seq}` : ""}</h3>
+
+        {released && (
+          <div className="qa-stack">
+            <p>
+              <b>✓ Released for delivery</b>
+              {lastRelease ? ` by ${lastRelease.name} · ${new Date(lastRelease.at).toLocaleString()}` : ""}
             </p>
-          </>
-        )}
-      </section>
-      <section className="qa-panel qa-stack">
-        <h3>2. Revision & work log</h3>
-        {p.revisions?.map((r) => (
-          <p key={r.id}>
-            R{r.number} · {r.state} · {r.notes || "No notes"}
-          </p>
-        ))}
-        {!log.length && !p.revisions?.length && (
-          <p className="qa-muted">No work entries yet.</p>
-        )}
-        {log.map((e, i) => {
-          const result = s.history.find(
-            (h) => h.action === "check" && Number(h.data.entry) === e.version,
-          );
-          return (
-            <div key={e.version} className="qa-line">
-              <div>
-                <b>
-                  #{i + 1} · {e.data.note}
-                </b>
-                <small>
-                  {e.data.designerName && (
-                    <>Designer {e.data.designerName} · </>
-                  )}
-                  Logged by {e.name} · {new Date(e.at).toLocaleDateString()}
-                </small>
-              </div>
-              {result ? (
-                <span>
-                  {String(result.data.pass) === "true"
-                    ? "Passed"
-                    : "Changes needed"}{" "}
-                  · {result.name}
-                </span>
-              ) : edit && e.version > cycle ? (
-                <div className="flex gap-2">
+            {lastRelease?.data.note && <p className="whitespace-pre-wrap">{lastRelease.data.note}</p>}
+            {(active || (w.role === "Admin" && !closed)) && !milestone && (
+              <button className="qa-btn qa-primary" disabled={sending} onClick={markDelivered}>
+                {sending ? "Saving…" : "Mark project Delivered"}
+              </button>
+            )}
+            {active && (
+              <details className="qa-hide">
+                <summary>Reopen the checklist (changes needed)</summary>
+                <div className="qa-line">
+                  <input
+                    className="grow"
+                    placeholder="Reason"
+                    maxLength={1200}
+                    value={change}
+                    onChange={(e) => setChange(e.target.value)}
+                  />
                   <button
                     className="qa-btn"
-                    disabled={busy}
-                    onClick={() =>
-                      save("check", { entry: e.version, pass: true })
-                    }
+                    disabled={!change.trim() || busy}
+                    onClick={() => save("return", { note: change.trim() })}
                   >
-                    Pass
-                  </button>
-                  <button
-                    className="qa-btn"
-                    disabled={busy}
-                    onClick={() =>
-                      save("check", { entry: e.version, pass: false })
-                    }
-                  >
-                    Needs work
+                    Reopen
                   </button>
                 </div>
-              ) : (
-                <span>Unchecked</span>
-              )}
-            </div>
-          );
-        })}
-        {edit && (
-          <div className="qa-line">
-            <label className="grow">
-              Work completed or revision made
-              <input
-                value={note}
-                maxLength={1200}
-                onChange={(e) => setNote(e.target.value)}
-              />
-            </label>
-            <button
-              className="qa-btn"
-              disabled={!note.trim() || busy}
-              onClick={async () => {
-                if (await save("log", { note: note.trim() })) setNote("");
-              }}
-            >
-              Add entry
-            </button>
+              </details>
+            )}
           </div>
         )}
-      </section>
-      <section className="qa-panel qa-stack">
-        <h3>3. Pre-delivery checklist</h3>
-        {edit && (
+
+        {!released && !active && (
           <p className="qa-muted">
-            Complete all six checks. Explain each N/A. Add and pass a work entry
-            before signing.
+            {closed ? "Archived project." : "The team lead fills this checklist before delivery."}
           </p>
         )}
-        {checks.map((text, i) => (
-          <div className="qa-check" key={text}>
-            <span>{text}</span>
-            {edit ? (
-              <>
+
+        {!released && active && (
+          <div className="qa-stack">
+            <p className="qa-muted">
+              Fill everything below and press Release. If something is missing, the list under the button tells you exactly what.
+            </p>
+            <label>
+              Responsible designer
+              <select value={designer} onChange={(e) => setDesigner(e.target.value)}>
+                <option value="">Choose…</option>
+                {options.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {checks.map((text, i) => (
+              <div className="qa-check" key={text}>
+                <span>
+                  {i + 1}. {text}
+                </span>
                 <div role="group" aria-label={text}>
                   {["Yes", "N/A"].map((answer) => (
                     <button
@@ -281,92 +239,76 @@ export function QualityForm({
                   ))}
                 </div>
                 <input
-                  aria-label={"Notes for " + text}
-                  placeholder={
-                    values[i].answer === "N/A"
-                      ? "Reason required…"
-                      : "Notes / initials…"
-                  }
+                  aria-label={"Note for " + text}
+                  placeholder={values[i].answer === "N/A" ? "Reason (required for N/A)…" : "Note (optional)…"}
                   value={values[i].note}
                   maxLength={400}
                   onChange={(e) => setCheck(i, "note", e.target.value)}
                 />
-              </>
-            ) : (
-              <>
-                <b>{s.checks?.[i]?.answer || "Pending"}</b>
-                <span>{s.checks?.[i]?.note}</span>
-              </>
+              </div>
+            ))}
+            <label>
+              What was done / delivered
+              <textarea
+                rows={3}
+                maxLength={1200}
+                placeholder="e.g. STEP + drawings V3 checked, BOM updated, files in Cliq"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </label>
+            {unfinished.length > 0 && (
+              <details>
+                <summary>
+                  {unfinished.length} unfinished {unfinished.length === 1 ? "task" : "tasks"} – check before release
+                </summary>
+                {unfinished.map((t) => (
+                  <p key={t.id}>
+                    {t.title} · {t.state} · {t.owner || name(t.assignee_id)}
+                  </p>
+                ))}
+              </details>
+            )}
+            <button className="qa-btn qa-primary" disabled={sending || busy} onClick={release}>
+              {sending ? "Releasing…" : "Release for delivery"}
+            </button>
+            {missing.length > 0 && (
+              <div role="alert" className="text-red qa-stack">
+                <b>Not released yet – please fix:</b>
+                {missing.map((m) => (
+                  <span key={m}>• {m}</span>
+                ))}
+              </div>
+            )}
+            {error && (
+              <p role="alert" className="text-red">
+                Not released: {error}
+              </p>
             )}
           </div>
-        ))}
-        {edit && (
-          <button
-            className="qa-btn qa-primary"
-            disabled={
-              busy ||
-              !validChecks(values) ||
-              !log.some((e) => e.version > cycle) ||
-              pending.length > 0 ||
-              String(
-                s.history.find(
-                  (h) =>
-                    h.action === "check" &&
-                    Number(h.data.entry) === log.at(-1)?.version,
-                )?.data.pass,
-              ) !== "true"
-            }
-            onClick={() => save("design", { checks: values })}
-          >
-            Sign checklist as {name(w.me)}
-          </button>
         )}
-      </section>
-      <section className="qa-panel qa-stack">
-        <h3>4. Approval & release</h3>
-        {revisionPending && (
-          <p className="text-red">
-            Resolve the project revision in Reviews &amp; revisions before
-            release.
+        {error && released && (
+          <p role="alert" className="text-red">
+            {error}
           </p>
         )}
-        {unfinished.length > 0 && (
-          <details open={s.stage === "release"}>
-            <summary>
-              {unfinished.length} unfinished{" "}
-              {unfinished.length === 1 ? "task" : "tasks"} · Check before
-              delivery
-            </summary>
-            {unfinished.map((t) => (
-              <p key={t.id}>
-                {t.title} · {t.state} ·{" "}
-                {t.owner || name(t.assignee_id ?? undefined)}
-              </p>
-            ))}
-          </details>
+        {done && (
+          <p role="status">
+            <b>{done}</b>
+          </p>
         )}
-        <p className="qa-muted">
-          Each entry records the signed-in person. A lead may perform all
-          checks. Release clears the QA requirement. Delivery is a separate
-          project action.
-        </p>
+      </section>
+
+      <details className="qa-panel qa-hide">
+        <summary>History ({s.history.length})</summary>
         {s.history.map((h) => (
           <div key={h.version} className="qa-line">
             <div>
-              {actions[h.action]} · {h.name}
+              {actions[h.action] ?? h.action} · {h.name}
               {h.data.note && <small>{h.data.note}</small>}
-              {h.action === "check" && (
-                <small>{h.data.pass ? "Passed" : "Changes needed"}</small>
-              )}
-              {h.data.brief && (
-                <details className="qa-hide">
-                  <summary>Submitted brief</summary>
-                  <p>{h.data.brief}</p>
-                </details>
-              )}
               {h.data.checks && (
-                <details className="qa-hide">
-                  <summary>Signed checklist</summary>
+                <details>
+                  <summary>Checklist</summary>
                   {h.data.checks.map((c, i) => (
                     <p key={i}>
                       {checks[i]} · {c.answer} {c.note}
@@ -378,45 +320,7 @@ export function QualityForm({
             <small>{new Date(h.at).toLocaleString()}</small>
           </div>
         ))}
-        {active && s.stage === "verify" && (
-          <button
-            className="qa-btn qa-primary"
-            disabled={busy}
-            onClick={() => save("verify", {})}
-          >
-            Confirm lead verification
-          </button>
-        )}
-        {active && s.stage === "release" && (
-          <button
-            className="qa-btn qa-primary"
-            disabled={busy || revisionPending}
-            onClick={() => save("release", {})}
-          >
-            Release for delivery & notify admins
-          </button>
-        )}
-        {active && ["verify", "release", "released"].includes(s.stage) && (
-          <details className="qa-hide">
-            <summary>Return for changes</summary>
-            <label>
-              Reason
-              <input
-                maxLength={1200}
-                value={change}
-                onChange={(e) => setChange(e.target.value)}
-              />
-            </label>
-            <button
-              className="qa-btn"
-              disabled={!change.trim() || busy}
-              onClick={() => save("return", { note: change.trim() })}
-            >
-              Reopen checklist
-            </button>
-          </details>
-        )}
-      </section>
+      </details>
     </article>
   );
 }

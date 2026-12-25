@@ -1,4 +1,5 @@
 import { BriefTag } from "./brief-tag";
+import { MilestoneTag } from "./milestone-tag";
 import { Pill } from "@/components/ui/pill";
 import type { Project } from "@/lib/types";
 import {
@@ -39,6 +40,7 @@ export function ProjectGridCard({
               </span>
             )}
             <BriefTag project={project} />
+            <MilestoneTag projectId={project.id} />
           </div>
           <Pill color={projectStatusColor(project.status)}>
             {projectStatusLabel(project.status)}

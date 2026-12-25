@@ -31,6 +31,7 @@ import { supabase } from "@/lib/supabase";
 import { syncProjectStatusOnTaskAssignment, updateTaskWithFallback } from "@/lib/utils";
 import { Modal } from "@/components/ui/modal";
 import { PromptToTaskBar } from "@/components/tasks/prompt-to-task-bar";
+import { KickoffCard } from "@/components/views/kickoff-checklist";
 
 interface TeamMemberDashboardProps {
   userName: string;
@@ -335,10 +336,15 @@ export function TeamMemberDashboard({
     }
   };
 
+  // Team lead of the task's project completes directly (no reviewer needed) – Danish, 25 Dec 2026.
+  const leadsProject = (task: Task) =>
+    role === "Project Leader" && !!task.project_id && projects.some((p) => p.id === task.project_id && p.leader_id === profileId);
+  const needsReview = (task: Task) => !!task.project_id && !leadsProject(task);
+
   // Quick Advance Task Status Toggle
   const handleAdvanceTask = async (task: Task) => {
     if (!supabase) return notify("Database connection is unavailable.");
-    if(task.project_id && ["In Review","Completed","Closed","Cancelled"].includes(task.state))return notify("This task is with the reviewer.");
+    if(needsReview(task) && ["In Review","Completed","Closed","Cancelled"].includes(task.state))return notify("This task is with the reviewer.");
     let nextStatus = "in_progress";
     let nextPct = 50;
 
@@ -346,10 +352,10 @@ export function TeamMemberDashboard({
       nextStatus = "in_progress";
       nextPct = 50;
     } else if (task.state === "In Progress") {
-      nextStatus = task.project_id?"in_review":"completed";
+      nextStatus = needsReview(task)?"in_review":"completed";
       nextPct = 100;
     } else if (["In Review", "In Revision"].includes(task.state)) {
-      nextStatus = task.project_id ? "in_review" : "completed";
+      nextStatus = needsReview(task) ? "in_review" : "completed";
       nextPct = 100;
     } else if (["Completed", "Closed"].includes(task.state)) {
       nextStatus = "in_progress";
@@ -379,8 +385,8 @@ export function TeamMemberDashboard({
   ) => {
     setTaskMenuOpenId(null);
     if (!supabase) return notify("Database connection is unavailable.");
-    if(task.project_id && ["In Review","Completed","Closed","Cancelled"].includes(task.state))return notify("This task is with the reviewer.");
-    if(task.project_id && status==="completed")status="in_review";
+    if(needsReview(task) && ["In Review","Completed","Closed","Cancelled"].includes(task.state))return notify("This task is with the reviewer.");
+    if(needsReview(task) && status==="completed")status="in_review";
     const completion = pct !== undefined ? pct : status === "completed" ? 100 : status === "in_review" ? 85 : 50;
     const { error } = await updateTaskWithFallback(supabase, task.id, {
       status,
@@ -477,6 +483,9 @@ export function TeamMemberDashboard({
           </button>
         </div>
       </div>
+
+      {/* Start checklist: brief, files and requirements confirmed before work starts */}
+      <KickoffCard profileId={profileId} projects={projects} tasks={tasks} />
 
       {/* Main Grid: Left Column (Today Tasks + Task Progress + Task Timeline) | Right Column (Calendar & Schedule) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

@@ -136,6 +136,8 @@ export function TasksView({
   const userCanEdit = canEdit(role);
   const isManagerRole = role !== "Team Member";
   const manage = (task:Task) => role==="Admin" || (role==="Operations Lead" && !!task.project_id) || (role==="Project Leader" && projects.some(p=>p.id===task.project_id && p.leader_id===profileId));
+  // Team lead of the task's project: may complete tasks there directly, including his own.
+  const leadsProject = (task:Task) => role==="Project Leader" && projects.some(p=>p.id===task.project_id && p.leader_id===profileId);
   const completedTaskStates = ["Completed", "Closed", "Cancelled"];
 
   const isCompletedTask = (task: Task) =>
@@ -436,18 +438,18 @@ export function TasksView({
     setSubmitting(true);
     const { error } = await updateTaskWithFallback(supabase, task.id, {
       completion_percentage: 100,
-      status: task.project_id?"in_review":"completed",
+      status: task.project_id && !leadsProject(task)?"in_review":"completed",
       submitted_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     });
     setSubmitting(false);
 
     if (error) {
-      notify(`Could not send task to review: ${error.message}`);
+      notify(`Could not update the task: ${error.message}`);
       return;
     }
 
-    notify(task.project_id?"Task sent to review":"Personal task completed");
+    notify(task.project_id && !leadsProject(task)?"Task sent to review":"Task completed");
     refresh();
   };
 
@@ -724,7 +726,7 @@ export function TasksView({
               assignTask={updateAssignee}
               deleteTask={role==="Admin" || projects.some(p=>p.id===task.project_id && p.leader_id===profileId) ? deleteTask : undefined}
               editable={manage(task)}
-              statusEditable={manage(task) && (role==="Admin" || task.assignee_id!==profileId) && task.status!=="in_review" && task.status!=="in_revision"}
+              statusEditable={manage(task) && (role==="Admin" || task.assignee_id!==profileId || leadsProject(task)) && task.status!=="in_review" && task.status!=="in_revision"}
               canLogWork={canMemberLogWork(task)}
               workSubmitting={submitting}
               onLogWork={() => startProgressLog(task)}
@@ -945,7 +947,7 @@ export function TasksView({
                 <label className="block text-xs font-semibold text-foreground">
                   Status
                   <select
-                    value={editTaskForm.status} disabled={(role!=="Admin" && editTaskForm.assigneeId===profileId) || ["in_review","in_revision"].includes(editingTask.status)}
+                    value={editTaskForm.status} disabled={(role!=="Admin" && editTaskForm.assigneeId===profileId && !leadsProject(editingTask)) || ["in_review","in_revision"].includes(editingTask.status)}
                     onChange={(event) => setEditTaskForm({ ...editTaskForm, status: event.target.value })}
                     className="mt-1.5 h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground"
                   >

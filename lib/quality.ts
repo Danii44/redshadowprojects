@@ -15,7 +15,7 @@ export type QAEvent = {
   actor?: string;
   name: string;
   at: string;
-  action: QaAction | "opened" | "reset" | "admin_delivery";
+  action: QaAction | "opened" | "reset" | "admin_delivery" | "milestone";
   data: {
     designerName?: string;
     note?: string;
@@ -54,6 +54,7 @@ export const actions = {
   return: "Changes requested",
   reset: "Sign-off reset",
   admin_delivery: "Delivered by admin (QA override)",
+  milestone: "Milestone delivered – next milestone started",
 };
 export type Workspace = {
   projects: Project[];
@@ -103,7 +104,7 @@ export function validChecks(values: Check[]) {
 export function lastReset(s: Sheet) {
   return (
     s.history
-      .filter((h) => ["return", "reset", "brief"].includes(h.action))
+      .filter((h) => ["return", "reset", "brief", "milestone"].includes(h.action))
       .at(-1)?.version ?? 0
   );
 }
