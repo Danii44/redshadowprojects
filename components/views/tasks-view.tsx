@@ -17,6 +17,7 @@ import {
 import { matchesTaskFocus, TASK_FOCUS_LABELS, type TaskFocus } from "@/lib/task-focus";
 import { scopeWorkspaceToTeam } from "@/lib/team-scope";
 import { teamRank, teamShortName, teamTone } from "@/lib/discipline";
+import { canReviewTask } from "@/lib/workflow";
 import { isActiveProject } from "@/components/dashboard/data";
 import { TaskDeadlineEditor } from "@/components/tasks/task-deadline-editor";
 import { TaskCard } from "@/components/task-card";
@@ -138,7 +139,7 @@ export function TasksView({
   const isManagerRole = role !== "Team Member";
   const manage = (task:Task) => role==="Admin" || (role==="Operations Lead" && !!task.project_id) || (role==="Project Leader" && projects.some(p=>p.id===task.project_id && p.leader_id===profileId));
   // Team lead of the task's project: may complete tasks there directly, including his own.
-  const leadsProject = (task:Task) => role==="Project Leader" && projects.some(p=>p.id===task.project_id && p.leader_id===profileId);
+  const leadsProject = (task:Task) => (role==="Project Leader" || role==="Operations Lead") && projects.some(p=>p.id===task.project_id && p.leader_id===profileId);
   const completedTaskStates = ["Completed", "Closed", "Cancelled"];
 
   const isCompletedTask = (task: Task) =>
@@ -746,7 +747,7 @@ export function TasksView({
               assignTask={updateAssignee}
               deleteTask={role==="Admin" || projects.some(p=>p.id===task.project_id && p.leader_id===profileId) ? deleteTask : undefined}
               editable={manage(task)}
-              statusEditable={manage(task) && (role==="Admin" || task.assignee_id!==profileId || leadsProject(task)) && task.status!=="in_review" && task.status!=="in_revision"}
+              statusEditable={manage(task) && (role==="Admin" || task.assignee_id!==profileId || leadsProject(task)) && (!["in_review","in_revision"].includes(task.status) || canReviewTask(role,profileId,task,projects))}
               canLogWork={canMemberLogWork(task)}
               workSubmitting={submitting}
               onLogWork={() => startProgressLog(task)}
@@ -967,7 +968,7 @@ export function TasksView({
                 <label className="block text-xs font-semibold text-foreground">
                   Status
                   <select
-                    value={editTaskForm.status} disabled={(role!=="Admin" && editTaskForm.assigneeId===profileId && !leadsProject(editingTask)) || ["in_review","in_revision"].includes(editingTask.status)}
+                    value={editTaskForm.status} disabled={(role!=="Admin" && editTaskForm.assigneeId===profileId && !leadsProject(editingTask)) || (["in_review","in_revision"].includes(editingTask.status) && !canReviewTask(role,profileId,editingTask,projects))}
                     onChange={(event) => setEditTaskForm({ ...editTaskForm, status: event.target.value })}
                     className="mt-1.5 h-11 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground"
                   >

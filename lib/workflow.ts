@@ -20,7 +20,7 @@ export function canReviewTask(
 ) {
   const project = projects.find((p) => p.id === task.project_id);
   // The team lead of the project may approve every task in it, including his own (Danish, 25 Dec 2026).
-  if (role === "Project Leader" && !!user && !!task.project_id && project?.leader_id === user) return true;
+  if ((role === "Project Leader" || role === "Operations Lead") && !!user && !!task.project_id && project?.leader_id === user) return true;
   return (
     role === "Admin" ||
     (task.assignee_id !== user &&

@@ -373,10 +373,24 @@ export default function Home() {
     const task = tasks.find((t) => t.id === item.id);
     if (
       !task ||
-      task.status !== "in_review" ||
+      !["in_review", "in_revision"].includes(task.status) ||
       !canReviewTask(role, profileId, task, projects)
     )
       return notify("This submission is not in your review queue.");
+    // Lead / admin closes a task that is still "changes requested" (Danish, 28 Dec 2026).
+    if (task.status === "in_revision" && nextState === "Completed") {
+      if (!supabase) return notify("No database connection.");
+      const { error } = await supabase
+        .from("tasks")
+        .update({ status: "completed", completion_percentage: 100, updated_at: new Date().toISOString() })
+        .eq("id", task.id)
+        .select("id")
+        .single();
+      if (error) return notify(error.message);
+      notify("Task completed");
+      await refreshData();
+      return;
+    }
     if (nextState === "Open") {
       setDrawerTaskId(null);
       setSelectedTeamId("all");

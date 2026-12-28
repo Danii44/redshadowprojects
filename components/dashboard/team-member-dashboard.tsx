@@ -338,7 +338,7 @@ export function TeamMemberDashboard({
 
   // Team lead of the task's project completes directly (no reviewer needed) – Danish, 25 Dec 2026.
   const leadsProject = (task: Task) =>
-    role === "Project Leader" && !!task.project_id && projects.some((p) => p.id === task.project_id && p.leader_id === profileId);
+    (role === "Project Leader" || role === "Operations Lead") && !!task.project_id && projects.some((p) => p.id === task.project_id && p.leader_id === profileId);
   const needsReview = (task: Task) => !!task.project_id && !leadsProject(task);
 
   // Quick Advance Task Status Toggle

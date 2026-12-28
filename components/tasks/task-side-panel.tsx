@@ -59,8 +59,12 @@ export function TaskSidePanel({openProject,openReviews, task, projects, people, 
         <section aria-label="Task actions"><h3>Assignment & progress</h3>
           <TasksView key={task.id} detailOnly tasks={[task]} projects={projects} people={people} profileId={profileId} role={role} updateTask={updateTask} notify={notify} onRefresh={onRefresh}/>
           {canReviewTask(role,profileId,task,projects) && task.state === "In Review" && <div className="task-side-review">
-            <button className="studio-button studio-button--primary" disabled={reviewing} onClick={() => void review("Completed")}>Approve</button>
+            <button className="studio-button studio-button--primary" disabled={reviewing} onClick={() => void review("Completed")}>Approve & complete</button>
             <button className="studio-button" disabled={reviewing} onClick={() => void review("Open")}>Request changes</button>
+          </div>}
+          {canReviewTask(role,profileId,task,projects) && task.status === "in_revision" && <div className="task-side-review">
+            <button className="studio-button studio-button--primary" disabled={reviewing} onClick={() => void review("Completed")}>Mark completed</button>
+            <p className="studio-meta">Changes were requested on this task. Mark it completed if the changes are done.</p>
           </div>}
           {task.state === "In Review" && role === "Team Member" && <p className="studio-meta mt-3">Submitted for review. You’ll be notified when it is reviewed.</p>}
         </section>
