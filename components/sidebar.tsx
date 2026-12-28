@@ -104,8 +104,8 @@ export function Sidebar({
 
   const visibleNavItems = nav.filter(n => visibleViewsByRole[role]?.includes(n.label));
   const primaryLabels: View[] = role === "Team Member"
-    ? ["Dashboard", "My Work", "Projects", "Calendar", "Revisions", "Quality"]
-    : ["Dashboard", "Projects", "Tasks", "Revisions", "Quality", "My Tasks", "Calendar", "Team"];
+    ? ["Dashboard", "My Work", "Projects", "Calendar", "Revisions", "Quality", "Attendance"]
+    : ["Dashboard", "Projects", "Tasks", "Revisions", "Quality", "My Tasks", "Attendance", "Calendar", "Team"];
   const primaryNav = visibleNavItems.filter(n => primaryLabels.includes(n.label));
   const secondaryNav = visibleNavItems.filter(n => !primaryLabels.includes(n.label) && n.label !== "Notifications");
   const renderNavItem = (n: (typeof nav)[number]) => {

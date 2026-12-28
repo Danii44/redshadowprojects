@@ -49,6 +49,7 @@ export function QualityForm({
   const [change, setChange] = useState("");
   const [missing, setMissing] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
+  const [confirmDeliver, setConfirmDeliver] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const name = (id?: string | null) => w.people.find((u) => u.id === id)?.name ?? "Unassigned";
@@ -116,7 +117,9 @@ export function QualityForm({
 
   async function markDelivered() {
     if (!supabase || sending) return;
-    if (!window.confirm(`Mark ${p.code} ${p.name} as Delivered?`)) return;
+    // On-page confirm (window.confirm is blocked in some embedded browsers)
+    if (!confirmDeliver) return setConfirmDeliver(true);
+    setConfirmDeliver(false);
     setSending(true);
     setError("");
     const r = await supabase
@@ -173,9 +176,16 @@ export function QualityForm({
             </p>
             {lastRelease?.data.note && <p className="whitespace-pre-wrap">{lastRelease.data.note}</p>}
             {(active || (w.role === "Admin" && !closed)) && !milestone && (
-              <button className="qa-btn qa-primary" disabled={sending} onClick={markDelivered}>
-                {sending ? "Saving…" : "Mark project Delivered"}
-              </button>
+              <div className="qa-line">
+                <button className="qa-btn qa-primary" disabled={sending} onClick={markDelivered}>
+                  {sending ? "Saving…" : confirmDeliver ? `Yes, mark ${p.code} Delivered` : "Mark project Delivered"}
+                </button>
+                {confirmDeliver && !sending && (
+                  <button className="qa-btn" type="button" onClick={() => setConfirmDeliver(false)}>
+                    Cancel
+                  </button>
+                )}
+              </div>
             )}
             {active && (
               <details className="qa-hide">

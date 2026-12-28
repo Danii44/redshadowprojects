@@ -15,6 +15,41 @@ export async function updateTaskWithFallback(
     .update(payload)
     .eq("id", taskId).select("id").single();
 
+  // Team members may not write task rows directly (RLS returns 0 rows →
+  // PGRST116 "Cannot coerce the result to a single JSON object"). For status
+  // moves they are allowed to make (start work / send for review) use the
+  // log_task_progress RPC instead – the same route as "Log progress".
+  if (initialUpdate.error?.code === "PGRST116") {
+    const status = payload.status;
+    if (status === "in_progress" || status === "in_review") {
+      const { data: fresh } = await supabase
+        .from("tasks")
+        .select("updated_at,completion_percentage,project_id")
+        .eq("id", taskId)
+        .maybeSingle();
+      if (fresh) {
+        const wanted = Number(payload.completion_percentage ?? fresh.completion_percentage) || 0;
+        // in_progress must stay below 100, otherwise the RPC sends a project task to review
+        const pct = status === "in_progress" ? Math.min(99, Math.max(0, wanted)) : Math.max(0, Math.min(100, wanted));
+        const rpc = await supabase.rpc("log_task_progress", {
+          tid: taskId,
+          pct,
+          hours: 0,
+          details: status === "in_review" ? "Submitted for review" : "Started work",
+          obstacle: "",
+          submit_review: status === "in_review",
+          expected_at: fresh.updated_at,
+        });
+        if (!rpc.error) return { data: { id: taskId }, error: null };
+        return { data: null, error: rpc.error };
+      }
+    }
+    return {
+      data: null,
+      error: { ...initialUpdate.error, message: "Not allowed – only the team lead can change this task. Use Log progress / Submit for review." },
+    };
+  }
+
   if (!initialUpdate.error || !initialUpdate.error.message.toLowerCase().includes("completion_percentage")) {
     return initialUpdate;
   }

@@ -12,7 +12,7 @@ const memberSteps: Step[] = [
     title: "Welcome to Red Shadow Projects",
     body: [
       "This short guide shows how your work flows. It takes about one minute.",
-      "You can open it again any time with the “Portal guide” button at the bottom left.",
+      "You can open it again any time with the round “?” button at the bottom right (above the chat button).",
     ],
   },
   {
@@ -61,7 +61,7 @@ const leadSteps: Step[] = [
     title: "Welcome, team lead",
     body: [
       "This guide shows the full flow of a project from brief to delivery. About one minute.",
-      "Open it again any time with the “Portal guide” button at the bottom left.",
+      "Open it again any time with the round “?” button at the bottom right (above the chat button).",
     ],
   },
   {
@@ -165,10 +165,13 @@ export function PortalTour({ role, onNavigate }: { role: Role; onNavigate: (view
           setI(0);
           setOpen(true);
         }}
-        className="fixed bottom-4 left-4 z-40 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground shadow-sm hover:bg-hover"
+        // Small round "?" above the chat button (bottom-right). The old
+        // bottom-left pill covered the account / sign-out button.
+        className="fixed bottom-24 right-6 z-40 grid h-10 w-10 place-items-center rounded-full border border-border bg-card text-sm font-bold text-muted-foreground shadow-md hover:bg-hover"
         aria-label="Open the portal guide"
+        title="Portal guide"
       >
-        ? Portal guide
+        ?
       </button>
       {open && (
         <div className="fixed inset-0 z-[60] grid place-items-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Portal guide">

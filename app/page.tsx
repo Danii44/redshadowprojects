@@ -46,7 +46,7 @@ import {
   scopeWorkspaceToTeam,
 } from "@/lib/team-scope";
 import { supabase } from "@/lib/supabase";
-import { isProjectInRevision, updateTaskWithFallback } from "@/lib/utils";
+import { isProjectInRevision } from "@/lib/utils";
 
 export default function Home() {
   const router = useRouter();
@@ -662,15 +662,24 @@ export default function Home() {
                 onSubmitProjectTask={async (task) => {
                   if (!supabase)
                     return notify("Database connection is unavailable.");
-                  const { error } = await updateTaskWithFallback(
-                    supabase,
-                    task.id,
-                    {
-                      status: "in_review",
-                      submitted_at: new Date().toISOString(),
-                      updated_at: new Date().toISOString(),
-                    },
-                  );
+                  // Team members cannot write task rows directly (RLS); the
+                  // log_task_progress RPC is the allowed way to send work for review.
+                  const { data: fresh, error: readError } = await supabase
+                    .from("tasks")
+                    .select("updated_at,completion_percentage")
+                    .eq("id", task.id)
+                    .single();
+                  if (readError || !fresh)
+                    return notify("Could not submit task: please refresh and try again.");
+                  const { error } = await supabase.rpc("log_task_progress", {
+                    tid: task.id,
+                    pct: Math.max(0, Math.min(100, Number(fresh.completion_percentage) || 0)),
+                    hours: 0,
+                    details: "Submitted for review",
+                    obstacle: "",
+                    submit_review: true,
+                    expected_at: fresh.updated_at,
+                  });
                   if (error)
                     return notify(`Could not submit task: ${error.message}`);
                   notify("Task submitted for leader review!");
