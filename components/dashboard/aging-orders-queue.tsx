@@ -13,6 +13,7 @@ import type { Project, Role, Task, User } from "@/lib/types";
 import { isActiveProject, isActiveTask } from "./data";
 import { taskStatus } from "@/lib/task-focus";
 import { supabase } from "@/lib/supabase";
+import { openMilestoneBlock } from "@/lib/milestones";
 
 interface AgingOrdersQueueProps {
   projects: Project[];
@@ -100,6 +101,21 @@ export function AgingOrdersQueue({
       return;
     }
 
+    // Milestone orders are delivered one milestone at a time from the QA sheet.
+    const blocked = await openMilestoneBlock(projectId, "delivered");
+    if (blocked) {
+      onSelectProject(projectId);
+      notify(blocked);
+      return;
+    }
+    if (role !== "Admin") {
+      const { data: qa } = await supabase.from("project_quality").select("stage").eq("project_id", projectId).maybeSingle();
+      if (qa?.stage !== "released") {
+        onSelectProject(projectId);
+        notify("Release the delivery checklist first (QA sheet → Release for delivery), then deliver.");
+        return;
+      }
+    }
     if (role === "Admin") {
       const { data: qa } = await supabase.from("project_quality").select("stage").eq("project_id", projectId).maybeSingle();
       if (qa?.stage !== "released" && !window.confirm(`QA release is not complete for ${projectName}.\n\nMark it as delivered anyway as admin? This is recorded in the QA history.`)) return;

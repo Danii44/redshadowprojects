@@ -278,15 +278,15 @@ export function TaskCard({
                 onChange={(e) => updateTask(t.id, e.target.value)}
                 className="w-full rounded-xl border border-border px-2.5 py-1.5 text-xs font-semibold text-foreground bg-subtle hover:border-border cursor-pointer"
               >
-                {[
-                  "Open",
-                  "In Progress",
-                  "In Review",
-                  "In Revision",
-                  "Closed",
-                  "Cancelled",
-                  "Completed",
-                ].map((state) => (
+                {/* "In Review" / "In Revision" are not offered here: sending for review is the
+                    member's Submit/Log Work, and "changes requested" needs written feedback
+                    (Request changes button). The current value is still shown. */}
+                {(["In Review", "In Revision"].includes(t.state) ? [t.state] : []).map((state) => (
+                  <option key={state} disabled>
+                    {state}
+                  </option>
+                ))}
+                {["Open", "In Progress", "Completed", "Closed", "Cancelled"].map((state) => (
                   <option key={state}>{state}</option>
                 ))}
               </select>

@@ -8,6 +8,7 @@ import { canEdit, isProjectInRevision, isProjectLate, normalizeProjectStatus } f
 import { projectDepartmentIds } from "@/lib/team-scope";
 import { projectTeamId, teamRank, teamShortName, teamTone } from "@/lib/discipline";
 import { supabase } from "@/lib/supabase";
+import { openMilestoneBlock } from "@/lib/milestones";
 import { ProjectCreateModal } from "./project-create-modal";
 import {
   ProjectDetailDrawer,
@@ -465,6 +466,15 @@ export function ProjectsView({
   // Admins may deliver without a QA release (the database records it in the QA history).
   // Team leads still need the QA sheet + release. Ask the admin to confirm the override.
   const confirmAdminDelivery = async (projectId: string, status?: string): Promise<boolean> => {
+    const current = projects.find((p) => p.id === projectId);
+    if (status && normalizeProjectStatus(current?.status) !== status) {
+      const blocked = await openMilestoneBlock(projectId, status);
+      if (blocked) {
+        notify(blocked);
+        if (onQuality) onQuality(projectId);
+        return false;
+      }
+    }
     if (role !== "Admin" || !supabase || !status || !["delivered", "closed", "completed"].includes(status)) return true;
     const { data } = await supabase.from("project_quality").select("stage").eq("project_id", projectId).maybeSingle();
     if (data?.stage === "released") return true;

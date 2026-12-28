@@ -21,7 +21,25 @@ export type Milestone = {
   status: MilestoneStatus;
   delivered_at: string | null;
 };
-export type KickoffAnswer = { answer: "Yes" | "No" | ""; note: string };
+/**
+ * Milestone orders must be delivered milestone by milestone (QA sheet → Milestones box),
+ * never by setting the whole project to Delivered/Closed from a status dropdown or the
+ * dashboard Deliver button. Returns a message when that would skip open milestones.
+ */
+export async function openMilestoneBlock(projectId: string, targetStatus?: string | null): Promise<string | null> {
+  // Only "delivered" is guarded; closing / cancelling an order stays possible.
+  if (!supabase || targetStatus !== "delivered") return null;
+  const { data, error } = await supabase
+    .from("project_milestones")
+    .select("seq,status")
+    .eq("project_id", projectId);
+  if (error || !data?.length) return null;
+  const open = data.filter((m) => !["delivered", "approved", "cancelled"].includes(m.status));
+  if (!open.length) return null;
+  return `This order has ${open.length} open milestone${open.length > 1 ? "s" : ""}. Deliver it from the Milestones box in the QA sheet (one milestone at a time).`;
+}
+
+export type KickoffAnswer ={ answer: "Yes" | "No" | ""; note: string };
 export type Kickoff = {
   project_id: string;
   user_id: string;
