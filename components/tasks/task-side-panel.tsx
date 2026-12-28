@@ -48,8 +48,8 @@ export function TaskSidePanel({openProject,openReviews, task, projects, people, 
         <button className="studio-icon-button" aria-label="Close task details" onClick={onClose}><X size={20}/></button></header>
       <div className="task-side-body">
         <div className="flex flex-wrap gap-2">{task.project_id&&openProject&&<button className="studio-button" onClick={()=>openProject(task.project_id!)}>Open project</button>}{openReviews&&["in_review","in_revision"].includes(task.status)&&<button className="studio-button" onClick={()=>openReviews({projectId:task.project_id??"",tab:"task",taskId:task.id})}>Review & feedback</button>}</div>
-        <section aria-label="Recorded progress"><h3>Recorded progress</h3>
-          {typeof task.completion_percentage === "number" && Number.isFinite(task.completion_percentage) ? <div className="task-side-progress"><strong>{Math.max(0, Math.min(100, task.completion_percentage))}%</strong><progress aria-label="Recorded task completion" value={Math.max(0, Math.min(100, task.completion_percentage))} max={100}/></div> : <p className="studio-meta">No progress recorded yet.</p>}
+        <section aria-label="Task status"><h3>Status</h3>
+          <p><strong>{task.state}</strong></p>
           {task.submitted_at && <p className="studio-meta mt-2">Submitted {new Date(task.submitted_at).toLocaleString()}</p>}
           {task.reviewed_at && <p className="studio-meta mt-2">Reviewed {new Date(task.reviewed_at).toLocaleString()}</p>}
         </section>

@@ -38,14 +38,12 @@ export function DailyTaskQueue({ tasks, people, personal, renderActions, onOpenT
         </select>
       </div>
     </div>
-    <div className="daily-queue-columns" aria-hidden="true"><span>Task / Project</span><span>Assigned</span><span>Status</span><span>Deadline</span><span>Progress</span><span>Actions</span></div>
+    <div className="daily-queue-columns" aria-hidden="true"><span>Task / Project</span><span>Assigned</span><span>Status</span><span>Deadline</span><span></span><span>Actions</span></div>
     <ul className="daily-queue-list">
       {rows.map(task => {
         const person = people.find(person => person.id === task.assignee_id || person.name === task.owner);
         const date = task.due_at ? new Date(task.due_at) : null;
         const overdue = !!date && date.getTime() < now;
-        const recorded = typeof task.completion_percentage === "number" && Number.isFinite(task.completion_percentage);
-        const percent = recorded ? Math.max(0, Math.min(100, task.completion_percentage!)) : null;
         return <li className="daily-queue-row" key={task.id}>
           <div className="daily-queue-task"><h3><button type="button" className="daily-queue-open-title" onClick={() => onOpenTask(task)} aria-label={`Open ${task.title} in ${task.project || "General work"}`}>{task.title}</button></h3><p>{task.project || "General work"}</p>
             {["critical", "high"].includes(task.priority || "") && <span className="daily-queue-priority">{task.priority} priority</span>}</div>
@@ -53,7 +51,7 @@ export function DailyTaskQueue({ tasks, people, personal, renderActions, onOpenT
           <div className="daily-queue-status"><StatusBadge status={task.state} task/></div>
           <div className="daily-queue-deadline" data-overdue={overdue}><span>{date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString([], {month:"short", day:"numeric"}) : "No deadline"}</span>
             {overdue && <small>Overdue</small>}</div>
-          <div className="daily-queue-progress">{percent !== null ? <><span>{percent}%</span><progress aria-label={`${task.title} completion`} value={percent} max={100}/></> : <span className="studio-meta">Not recorded</span>}</div>
+          <div className="daily-queue-progress">{task.blocked_reason ? <span className="studio-meta" title={task.blocked_reason}>Blocked</span> : null}</div>
           <div className="daily-queue-actions"><button type="button" className="studio-button" onClick={() => onOpenTask(task)} aria-label={`View options for ${task.title} in ${task.project || "General work"}`}>View task</button>{renderActions(task)}</div>
         </li>;
       })}

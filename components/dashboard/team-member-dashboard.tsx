@@ -546,7 +546,6 @@ export function TeamMemberDashboard({
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {todayTasks.slice(0, 4).map((task) => {
-                  const progress = getTaskProgress(task);
                   const projectObj = projects.find((p) => p.name === task.project || p.id === task.project_id);
                   const isMenuOpen = taskMenuOpenId === task.id;
 
@@ -681,18 +680,6 @@ export function TeamMemberDashboard({
                             </span>
                           </div>
 
-                          {/* Percentage label */}
-                          <span className="text-xs font-bold text-foreground">
-                            {progress}%
-                          </span>
-                        </div>
-
-                        {/* Modern Progress Track */}
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-card border border-border/50">
-                          <div
-                            className="h-full rounded-full bg-emerald-500 transition-all duration-500 ease-out"
-                            style={{ width: `${Math.max(8, progress)}%` }}
-                          />
                         </div>
                       </div>
                     </div>

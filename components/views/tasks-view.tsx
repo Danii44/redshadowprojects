@@ -691,16 +691,7 @@ export function TasksView({
                   <PriorityBadge priority={task.priority} />
                 </div>
                 <div className="task-list-progress-cell flex flex-col justify-center min-w-[90px]">
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground mb-1">
-                    <span>{task.completion_percentage ?? 0}%</span>
-                    {task.blocked_reason && <span className="text-amber-500 text-[10px]" title={task.blocked_reason}>Blocked</span>}
-                  </div>
-                  <div className="w-full bg-subtle rounded-full h-1.5 overflow-hidden border border-border">
-                    <div
-                      className={`h-full rounded-full origin-left transition-transform duration-300 ${isCompletedTask(task) ? "bg-emerald-500" : (task.completion_percentage ?? 0) > 0 ? "bg-primary" : "bg-transparent"}`}
-                      style={{ transform: `scaleX(${Math.min(100, Math.max(0, task.completion_percentage ?? 0))/100})` }}
-                    />
-                  </div>
+                  {task.blocked_reason && <span className="text-amber-500 text-[11px] font-semibold" title={task.blocked_reason}>Blocked</span>}
                 </div>
                 <span className={`task-list-deadline ${task.due_at && new Date(task.due_at).getTime() < now && !isCompletedTask(task) ? "text-red" : "text-muted-foreground"}`}>
                   <Clock size={14}/>{task.due_at ? new Date(task.due_at).toLocaleDateString([], { month: "short", day: "numeric" }) : "No deadline"}
