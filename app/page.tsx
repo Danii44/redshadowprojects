@@ -7,6 +7,10 @@ import { Sidebar } from "@/components/sidebar";
 import { Header } from "@/components/header";
 import { Toast } from "@/components/ui/toast";
 import { AccountPanel } from "@/components/account-panel";
+import { PortalTour } from "@/components/onboarding/portal-tour";
+import { AttendanceBar } from "@/components/attendance/attendance-bar";
+import { AttendanceView } from "@/components/attendance/attendance-view";
+import { logPortalLogin } from "@/lib/attendance";
 
 // Views
 import { Dashboard } from "@/components/views/dashboard";
@@ -69,6 +73,11 @@ export default function Home() {
   } = useWorkspace();
 
   const { toast, notify } = useToast();
+
+  // Login log for attendance (max one row per hour per person – the database checks).
+  useEffect(() => {
+    if (profileId) void logPortalLogin();
+  }, [profileId]);
 
   const [qaProject, selectQA] = useState<string>();
   const [selectedTeamId, setSelectedTeamId] = useState("all");
@@ -338,15 +347,24 @@ export default function Home() {
           throw Error(
             "This action belongs to the assignee or project reviewer.",
           );
-        if (!task.updated_at)
-          throw Error("Refresh this task before reviewing.");
+        // Read the latest version first, so an old screen never causes "Task changed or access denied".
+        const fresh = await supabase.from("tasks").select("updated_at,status").eq("id", task.id).single();
+        const expected = fresh.data?.updated_at ?? task.updated_at;
+        if (!expected) throw Error("Refresh this task before reviewing.");
+        if (fresh.data && fresh.data.status !== task.status)
+          throw Error(`This task is now "${fresh.data.status.replace("_", " ")}". The list has been refreshed – try again.`);
         const { error } = await supabase.rpc("review_task", {
           tid: task.id,
-          expected_at: task.updated_at,
+          expected_at: expected,
           decision,
           feedback: note,
         });
-        if (error) throw Error(error.message);
+        if (error)
+          throw Error(
+            /access denied/i.test(error.message)
+              ? "Not allowed: only the project's team lead or an admin can review this task."
+              : error.message,
+          );
       }
       notify(
         approved
@@ -552,6 +570,15 @@ export default function Home() {
             </section>
           )}
           <div key={view} className="workspace-view">
+            {profileId && view !== "Attendance" && (
+              <AttendanceBar profileId={profileId} onOpen={() => navigateToView("Attendance")} />
+            )}
+            {view === "Attendance" && (
+              <>
+                {profileId && <AttendanceBar profileId={profileId} onOpen={() => navigateToView("Attendance")} />}
+                <AttendanceView role={role} profileId={profileId} people={role === "Team Member" ? people : [...people].sort((a, b) => a.name.localeCompare(b.name))} />
+              </>
+            )}
             {view === "Dashboard" && (
               <Dashboard
                 teams={teams}
@@ -848,6 +875,7 @@ export default function Home() {
       )}
 
       <Toast message={toast} />
+      {profileId && <PortalTour role={role} onNavigate={navigateToView} />}
       {drawerTaskId &&
         tasks.find((task) => String(task.id) === drawerTaskId) && (
           <TaskSidePanel

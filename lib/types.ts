@@ -16,6 +16,7 @@ export type View =
   | "Team"
   | "Notifications"
   | "Settings"
+  | "Attendance"
   | "AI Assistant";
 
 /** Canonical project status values stored in the database */

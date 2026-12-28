@@ -12,6 +12,7 @@ import {
   BarChart3,
   UserRoundCheck,
   Bot,
+  Clock,
 } from "lucide-react";
 import type { NavItem, ProjectStatus, Role, View } from "./types";
 
@@ -44,6 +45,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Tasks", icon: ListTodo },
   { label: "My Tasks", icon: UserRoundCheck },
   { label: "Daily Work", icon: CalendarCheck },
+  { label: "Attendance", icon: Clock },
   { label: "Calendar", icon: CalendarDays },
   { label: "AI Assistant", icon: Bot },
   { label: "Quality", icon: ClipboardCheck },
@@ -56,13 +58,14 @@ export const NAV_ITEMS: NavItem[] = [
 
 /** Which views are visible to each role */
 export const VISIBLE_VIEWS_BY_ROLE: Record<Role, View[]> = {
-  "Operations Lead":["Dashboard","Projects","Tasks","My Tasks","Daily Work","Calendar","AI Assistant","Revisions","Quality","Team","Notifications","Reports"],
+  "Operations Lead":["Dashboard","Projects","Tasks","My Tasks","Daily Work","Attendance","Calendar","AI Assistant","Revisions","Quality","Team","Notifications","Reports"],
   Admin: [
     "My Tasks", "Calendar", "Reports",
     "Dashboard",
     "Projects",
     "Tasks",
     "Daily Work",
+    "Attendance",
     "AI Assistant",
     "Quality",
     "Revisions",
@@ -76,6 +79,7 @@ export const VISIBLE_VIEWS_BY_ROLE: Record<Role, View[]> = {
     "Projects",
     "Tasks",
     "Daily Work",
+    "Attendance",
     "AI Assistant",
     "Quality",
     "Revisions",
@@ -95,6 +99,7 @@ export const VISIBLE_VIEWS_BY_ROLE: Record<Role, View[]> = {
     "Reports",
     "My Tasks",
     "Daily Work",
+    "Attendance",
     "Tasks",
   ],
 };
