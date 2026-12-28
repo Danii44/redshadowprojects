@@ -50,6 +50,7 @@ export function QualityForm({
   const [missing, setMissing] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [confirmDeliver, setConfirmDeliver] = useState(false);
+  const [deliveredNow, setDeliveredNow] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const name = (id?: string | null) => w.people.find((u) => u.id === id)?.name ?? "Unassigned";
@@ -130,6 +131,7 @@ export function QualityForm({
       .single();
     setSending(false);
     if (r.error) return setError(r.error.message);
+    setDeliveredNow(true);
     setDone("Project marked Delivered.");
   }
 
@@ -175,7 +177,7 @@ export function QualityForm({
               {lastRelease ? ` by ${lastRelease.name} · ${new Date(lastRelease.at).toLocaleString()}` : ""}
             </p>
             {lastRelease?.data.note && <p className="whitespace-pre-wrap">{lastRelease.data.note}</p>}
-            {(active || (w.role === "Admin" && !closed)) && !milestone && (
+            {(active || (w.role === "Admin" && !closed)) && !milestone && !deliveredNow && (
               <div className="qa-line">
                 <button className="qa-btn qa-primary" disabled={sending} onClick={markDelivered}>
                   {sending ? "Saving…" : confirmDeliver ? `Yes, mark ${p.code} Delivered` : "Mark project Delivered"}

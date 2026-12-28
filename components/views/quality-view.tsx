@@ -109,7 +109,8 @@ export function QualityView({
         (w.role !== "Team Member" || data.has(p.id)) &&
         (!archived || data.has(p.id)) &&
         (status === "all" ||
-          (status === "active" && !archived && s.stage !== "released") ||
+          // released-but-not-delivered stays here so the lead can press "Mark project Delivered"
+          (status === "active" && !archived) ||
           (status === "mine" && mine && !archived) ||
           status === s.stage) &&
         [p.name, p.code, p.leader]
@@ -266,7 +267,7 @@ export function QualityView({
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
               >
-                <option value="active">Pending QA</option>
+                <option value="active">Open (not delivered yet)</option>
                 <option value="mine">Needs my action</option>
                 {Object.entries(stages).map(([k, v]) => (
                   <option key={k} value={k}>
