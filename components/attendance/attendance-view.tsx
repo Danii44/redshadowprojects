@@ -1,8 +1,8 @@
 "use client";
 // Attendance page.
-// Team member: own history (last 30 days) + own login log.
-// Admin / operations lead / team lead: everyone for a chosen day (status, mode, in/out, hours, last login,
-// daily report, blockers) + login log + CSV export for a date range.
+// Team member / project leader / operations lead: own history (last 30 days) + own login log.
+// Admin: everyone for a chosen day (status, mode, in/out, hours, last login, daily report, blockers)
+// + login log + CSV export for a date range. Matches can_see_attendance() (20261231b).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { hours, localDay, modeLabel, time, type AttendanceRow, type LoginEvent } from "@/lib/attendance";
@@ -49,7 +49,7 @@ export function AttendanceView({ role, profileId, people }: { role: Role; profil
 }
 
 function PortalCheckins({ role, profileId, people }: { role: Role; profileId: string; people: User[] }) {
-  const manager = role !== "Team Member";
+  const manager = role === "Admin"; // cross-staff reporting is admin-only
   const [date, setDate] = useState(localDay());
   const [from, setFrom] = useState(day(-29));
   const [rows, setRows] = useState<AttendanceRow[]>([]);

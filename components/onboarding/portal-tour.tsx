@@ -106,7 +106,7 @@ const leadSteps: Step[] = [
   {
     title: "5. Every morning",
     body: [
-      "Open Attendance: who checked in (office / home), hours, yesterday's daily reports and blockers, portal logins.",
+      "Check in at the top of the page when you start, and check out with the daily report when you finish. Attendance shows your own records.",
       "Check the Dashboard department cards (Active / Late / Due 7 days / Revisions), answer start-checklist questions and review tasks waiting for you.",
     ],
     view: "Attendance",
@@ -116,7 +116,11 @@ const leadSteps: Step[] = [
 
 const adminSteps: Step[] = [
   ...leadSteps.slice(0, 1).map((s) => ({ ...s, title: "Welcome, admin" })),
-  ...leadSteps.slice(1),
+  ...leadSteps.slice(1).map((s) =>
+    s.view === "Attendance"
+      ? { ...s, body: ["Open Attendance: who checked in (office / home), hours, yesterday's daily reports and blockers, portal logins.", ...s.body.slice(1)] }
+      : s,
+  ),
   {
     title: "Admin extras",
     body: [
