@@ -44,6 +44,7 @@ import type { TaskFocus } from "@/lib/task-focus";
 import {
   accessibleTeamDirectory,
   scopeWorkspaceToTeam,
+  ownDepartmentId,
 } from "@/lib/team-scope";
 import { supabase } from "@/lib/supabase";
 import { isProjectInRevision } from "@/lib/utils";
@@ -80,7 +81,9 @@ export default function Home() {
   }, [profileId]);
 
   const [qaProject, selectQA] = useState<string>();
-  const [selectedTeamId, setSelectedTeamId] = useState("all");
+  // Until the person picks something, the portal opens on their own department.
+  const [pickedTeamId, setSelectedTeamId] = useState<string | null>(null);
+  const selectedTeamId = pickedTeamId ?? ownDepartmentId(role, profileId, teams, teamMembers);
   const selectedTeam = teams.find((team) => team.id === selectedTeamId);
   const teamScope = scopeWorkspaceToTeam(
     selectedTeam,
@@ -599,7 +602,8 @@ export default function Home() {
                 onOpenTask={openTask}
                 role={role}
                 projects={memberAssignedProjects}
-                tasks={teamScope.tasks}
+                // A member's own work stays visible even when it sits in another department's project.
+                tasks={role === "Team Member" ? [...new Set([...teamScope.tasks, ...ownTasks])] : teamScope.tasks}
                 people={teamScope.people}
                 onCreateProject={() => {
                   setInitialCreate(true);
@@ -727,7 +731,8 @@ export default function Home() {
                   }
                   teams={teams}
                   teamMembers={teamMembers}
-                  selectedTeamId={selectedTeam?.id ?? "all"}
+                  // Personal task lists are never narrowed by department.
+                  selectedTeamId={view === "Tasks" ? selectedTeam?.id ?? "all" : "all"}
                   onTeamChange={setSelectedTeamId}
                   projects={memberAssignedProjects}
                   people={dashboardTeamPeople}

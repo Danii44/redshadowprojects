@@ -59,8 +59,12 @@ export function scopeWorkspaceToTeam(
       })
       .map(project => project.id),
   );
+  // A task without a project belongs to its assignee's department (membership only: one person
+  // can lead several departments, so leading must not copy their tasks into all of them).
+  const departmentMemberIds = new Set(memberships.filter(item => item.team_id === team.id).map(item => item.user_id));
   const teamTasks = tasks.filter(task => {
-    if (!task.project_id || !projectIds.has(task.project_id)) return false;
+    if (!task.project_id) return Boolean(task.assignee_id && departmentMemberIds.has(task.assignee_id));
+    if (!projectIds.has(task.project_id)) return false;
     return explicitlyAssignedProjectIds.has(task.project_id)
       || Boolean(task.assignee_id && memberIds.has(task.assignee_id));
   });
@@ -75,6 +79,13 @@ export function scopeWorkspaceToTeam(
     people: people.filter(person => relatedIds.has(person.id)),
     teamPeople: people.filter(person => memberIds.has(person.id)),
   };
+}
+
+/** The department a person's portal opens on. Admins / operations leads and people in several (or no) departments start on "all". */
+export function ownDepartmentId(role: Role, profileId: string, teams: Team[], memberships: TeamMember[]) {
+  if (role === "Admin" || role === "Operations Lead") return "all";
+  const mine = teams.filter(team => memberships.some(item => item.team_id === team.id && item.user_id === profileId));
+  return mine.length === 1 ? mine[0].id : "all";
 }
 
 /** Department access is personal membership or leadership, never a display-name match. */

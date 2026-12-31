@@ -311,13 +311,21 @@ const scopeProjects = [
 const scopePeople = [{ id: "member" }, { id: "leader" }, { id: "other" }];
 const memberships = [{ team_id: "t1", user_id: "member" }, { team_id: "t2", user_id: "other" }];
 const scoped = scopeWorkspaceToTeam({ id: "t1", leader_id: "leader" }, memberships, scopeTasks, scopeProjects, scopePeople);
-assert.deepEqual(scoped.tasks.map(task => task.id), ["a", "c", "e", "g"]);
+// "l" has no project but its assignee is a member; "b" belongs to a lead who is not a member.
+assert.deepEqual(scoped.tasks.map(task => task.id), ["a", "c", "e", "g", "l"]);
+const { ownDepartmentId } = load(resolve(root, "lib/team-scope.ts"));
+const departments = [{ id: "t1" }, { id: "t2" }];
+assert.equal(ownDepartmentId("Team Member", "member", departments, memberships), "t1");
+assert.equal(ownDepartmentId("Project Leader", "other", departments, memberships), "t2");
+assert.equal(ownDepartmentId("Admin", "member", departments, memberships), "all");
+assert.equal(ownDepartmentId("Team Member", "nobody", departments, memberships), "all");
+assert.equal(ownDepartmentId("Team Member", "member", departments, [...memberships, { team_id: "t2", user_id: "member" }]), "all");
 assert.deepEqual(scoped.projects.map(project => project.id), ["p1", "p2", "p4"]);
 assert.deepEqual(scoped.people.map(person => person.id), ["member", "leader"]);
 assert.deepEqual(scoped.teamPeople.map(person => person.id), ["member", "leader"]);
 assert.equal(scopeWorkspaceToTeam(undefined, memberships, scopeTasks, scopeProjects, scopePeople).tasks, scopeTasks);
 assert.equal(scopeWorkspaceToTeam({ id: "empty" }, memberships, scopeTasks, scopeProjects, scopePeople).tasks.length, 0);
-console.log("Department scope regressions passed: project departments and legacy assignee fallback work, and other-department/standalone tasks are excluded.");
+console.log("Department scope regressions passed: project departments and legacy assignee fallback work, and other-department tasks are excluded, and tasks without a project follow their assignee's department.");
 
 const { TaskDeadlineEditor } = load(resolve(root, "components/tasks/task-deadline-editor.tsx"));
 const deadlineProps = { task: { id: "deadline-task", title: "Sample deadline task" }, notify() {}, onRefresh() {} };
