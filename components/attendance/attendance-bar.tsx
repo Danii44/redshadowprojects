@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { browserZone, deviceLabel, localDay, modeLabel, time, type AttendanceRow } from "@/lib/attendance";
+import { pickShiftRow } from "@/lib/attendance-shift";
 
 export function useTodayAttendance(profileId: string) {
   const [row, setRow] = useState<AttendanceRow | null>(null);
@@ -10,14 +11,15 @@ export function useTodayAttendance(profileId: string) {
   const [available, setAvailable] = useState(true);
   const load = useCallback(async () => {
     if (!supabase || !profileId) return;
+    // Yesterday too: a night shift keeps its start date after midnight.
+    const today = localDay();
     const r = await supabase
       .from("attendance")
       .select("*")
       .eq("user_id", profileId)
-      .eq("work_date", localDay())
-      .maybeSingle();
+      .in("work_date", [localDay(new Date(Date.now() - 86400000)), today]);
     if (r.error) setAvailable(false);
-    else setRow((r.data as AttendanceRow) ?? null);
+    else setRow(pickShiftRow((r.data ?? []) as AttendanceRow[], today));
     setReady(true);
   }, [profileId]);
   useEffect(() => {
@@ -130,7 +132,19 @@ export function AttendanceBar({ profileId, onOpen }: { profileId: string; onOpen
             {row.check_out_at ? "Edit report" : "Check out + daily report"}
           </button>
         )}
-        <button type="button" onClick={onOpen} className="ml-auto text-xs font-semibold text-muted-foreground hover:text-foreground">
+        {row.work_date !== localDay() && !checkingOut && (
+          // The shown shift started yesterday; a new day can still be started (e.g. after a forgotten check-out).
+          <span className="flex flex-wrap items-center gap-2 text-muted-foreground">
+            Shift from yesterday.
+            {(["office", "home", "field"] as const).map((m) => (
+              <button key={m} type="button" disabled={busy} onClick={() => checkIn(m)} className="rounded-full border border-border px-3 py-1 text-xs font-semibold hover:bg-hover disabled:opacity-50">
+                New check-in · {modeLabel[m]}
+              </button>
+            ))}
+          </span>
+        )}
+        {error && <span className="text-red-600">{error}</span>}
+        <button type="button" onClick={onOpen} className="ml-autotext-xs font-semibold text-muted-foreground hover:text-foreground">
           Attendance →
         </button>
       </div>
