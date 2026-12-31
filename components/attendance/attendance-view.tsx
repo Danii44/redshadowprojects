@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { hours, localDay, modeLabel, time, type AttendanceRow, type LoginEvent } from "@/lib/attendance";
 import type { Role, User } from "@/lib/types";
+import { OfficeAttendanceView } from "./office-attendance-view";
 
 const day = (offset: number) => {
   const d = new Date();
@@ -14,7 +15,40 @@ const day = (offset: number) => {
   return localDay(d);
 };
 
+// Two tabs (Danish, 31 Dec 2026): "Portal check-ins" (staff check in / out in the portal) and
+// "Office attendance" (read-only records from the office attendance machine).
 export function AttendanceView({ role, profileId, people }: { role: Role; profileId: string; people: User[] }) {
+  const [tab, setTab] = useState<"portal" | "office">("portal");
+  const tabBtn = (key: "portal" | "office", label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={tab === key}
+      onClick={() => setTab(key)}
+      className={`rounded-full px-4 py-1.5 text-xs font-bold ${tab === key ? "bg-primary text-on-strong" : "border border-border hover:bg-hover"}`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <section className="flex flex-col gap-4 text-foreground">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="text-2xl font-bold">Attendance</h1>
+        <div className="flex gap-2" role="tablist" aria-label="Attendance views">
+          {tabBtn("portal", "Portal check-ins")}
+          {tabBtn("office", "Office attendance")}
+        </div>
+      </div>
+      {tab === "portal" ? (
+        <PortalCheckins role={role} profileId={profileId} people={people} />
+      ) : (
+        <OfficeAttendanceView role={role} profileId={profileId} people={people} />
+      )}
+    </section>
+  );
+}
+
+function PortalCheckins({ role, profileId, people }: { role: Role; profileId: string; people: User[] }) {
   const manager = role !== "Team Member";
   const [date, setDate] = useState(localDay());
   const [from, setFrom] = useState(day(-29));
@@ -64,9 +98,8 @@ export function AttendanceView({ role, profileId, people }: { role: Role; profil
 
   const card = "rounded-2xl border border-border bg-card p-4";
   return (
-    <section className="flex flex-col gap-4 text-foreground">
+    <div className="flex flex-col gap-4">
       <div>
-        <h1 className="text-2xl font-bold">Attendance</h1>
         <p className="text-sm text-muted-foreground">
           {manager
             ? "Who checked in, from where, hours, daily reports, blockers and portal logins."
@@ -189,6 +222,6 @@ export function AttendanceView({ role, profileId, people }: { role: Role; profil
           </table>
         </div>
       </div>
-    </section>
+    </div>
   );
 }

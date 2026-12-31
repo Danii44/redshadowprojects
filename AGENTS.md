@@ -69,3 +69,22 @@ This document serves as an immediate, fast reference index for the codebase to e
 - **ESLint**: `npm run lint`
 - **Build**: `npm run build`
 
+<!-- BEGIN:efficient-project-workflow -->
+## Efficient AI workflow (Codex and Claude)
+- Start by reading PROJECT_STATUS.md and TASKS.md. Work on one explicitly selected bounded task; do not repeat completed audits or start background work just because a task is listed.
+- Search narrowly; avoid dependencies, caches, generated builds/renders, archives, large logs and unrelated project folders unless directly needed. Use the relevant installed skill only.
+- Respect current branch and other agents' edits. If concurrent edits overlap, stop and coordinate. Preserve originals, existing project-specific rules and credentials; never print secrets.
+- Prefer targeted tests and concise evidence. Use small batches; do not rerun broad tests after every minor edit. Do not claim verification without actual evidence.
+- Update PROJECT_STATUS.md and TASKS.md briefly after material work. Keep decisions, changed files, verified result, blocker and next action. Start a fresh named chat for a different task instead of growing one endlessly.
+- No external message, publication, deployment, production changes, purchases, destructive operation or permission expansion without applicable authorization. Stop when acceptance criteria are met.
+
+## Project-specific scope
+- Preserve existing AGENTS architecture and role scoping, database/RLS rules, QA and milestone flow. Inspect exact code and schema; use targeted tests. Never alter production Supabase records, schema, deploy or expose employee/client data without specific scope; test with safe fixtures.
+- Recommended model: Sonnet medium / Sol medium; Opus/Astra only for complex architecture.
+<!-- END:efficient-project-workflow -->
+
+<!-- BEGIN:workspace-routing -->
+## Working directory (REDSHADOW-10)
+Canonical path: C:\Users\RedShadow-10\Desktop\redshadowprojects-main
+Scope: Portal code, Supabase schema, attendance and QA. Work from this actual folder, not a shortcut or unrelated chat. Project directory index: D:\Projects\_AI Project Hub\PROJECT-DIRECTORY-MAP.csv (read only when routing a task).
+<!-- END:workspace-routing -->
