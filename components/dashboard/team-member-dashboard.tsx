@@ -26,7 +26,7 @@ import type { Project, Role, Task, User, View } from "@/lib/types";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { PriorityBadge } from "@/components/ui/priority-badge";
 import { isActiveProject, isActiveTask, dateLabel } from "@/components/dashboard/data";
-import { taskStatus } from "@/lib/task-focus";
+import { dueState, recordedProgress, studioDay, taskStatus } from "@/lib/task-focus";
 import { supabase } from "@/lib/supabase";
 import { syncProjectStatusOnTaskAssignment, updateTaskWithFallback } from "@/lib/utils";
 import { Modal } from "@/components/ui/modal";
@@ -47,16 +47,8 @@ interface TeamMemberDashboardProps {
   setView: (view: View) => void;
   notify?: (message: string) => void;
   onRefresh?: () => void;
-}
-
-function getTaskProgress(task: Task): number {
-  if (task.completion_percentage !== undefined && task.completion_percentage !== null) {
-    return task.completion_percentage;
-  }
-  if (["Completed", "Closed"].includes(task.state)) return 100;
-  if (["In Review", "In Revision"].includes(task.state)) return 80;
-  if (task.state === "In Progress") return 65;
-  return 30;
+  /** Inside the member dashboard: no second header, task list or new-task entry. */
+  embedded?: boolean;
 }
 
 function formatDateKey(d: Date): string {
@@ -79,6 +71,7 @@ export function TeamMemberDashboard({
   setView,
   notify = () => {},
   onRefresh,
+  embedded = false,
 }: TeamMemberDashboardProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [bannerDismissed, setBannerDismissed] = useState(false);
@@ -155,21 +148,17 @@ export function TeamMemberDashboard({
   }, [myTasks, searchQuery]);
 
   // Today tasks
-  const todayKey = useMemo(() => formatDateKey(new Date(now)), [now]);
+  const todayKey = useMemo(() => studioDay(now), [now]);
 
-  const todayTasks = useMemo(() => {
-    const active = filteredTasks.filter(isActiveTask);
-    const dueToday = active.filter(
-      (task) => task.due_at && formatDateKey(new Date(task.due_at)) === todayKey,
-    );
-    if (dueToday.length > 0) return dueToday;
-    return active.slice(0, 4);
-  }, [filteredTasks, todayKey]);
+  const todayTasks = useMemo(
+    () => filteredTasks.filter((task) => isActiveTask(task) && taskStatus(task) !== "in_review" && dueState(task.due_at, now) === "today"),
+    [filteredTasks, now],
+  );
 
   // Tasks due on selected calendar date
   const selectedDateTasks = useMemo(() => {
     return filteredTasks.filter(
-      (task) => task.due_at && formatDateKey(new Date(task.due_at)) === selectedDate,
+      (task) => task.due_at && studioDay(task.due_at) === selectedDate,
     );
   }, [filteredTasks, selectedDate]);
 
@@ -240,7 +229,7 @@ export function TeamMemberDashboard({
       const dateObj = new Date(year, month, d);
       const key = formatDateKey(dateObj);
       const dayTasks = myTasks.filter(
-        (t) => t.due_at && formatDateKey(new Date(t.due_at)) === key,
+        (t) => t.due_at && studioDay(t.due_at) === key,
       );
       const hasUrgent = dayTasks.some(
         (t) => (t.priority === "Urgent" || t.priority === "High") && isActiveTask(t),
@@ -346,25 +335,20 @@ export function TeamMemberDashboard({
     if (!supabase) return notify("Database connection is unavailable.");
     if(needsReview(task) && ["In Review","Completed","Closed","Cancelled"].includes(task.state))return notify("This task is with the reviewer.");
     let nextStatus = "in_progress";
-    let nextPct = 50;
 
     if (task.state === "Open") {
       nextStatus = "in_progress";
-      nextPct = 50;
     } else if (task.state === "In Progress") {
       nextStatus = needsReview(task)?"in_review":"completed";
-      nextPct = 100;
     } else if (["In Review", "In Revision"].includes(task.state)) {
       nextStatus = needsReview(task) ? "in_review" : "completed";
-      nextPct = 100;
     } else if (["Completed", "Closed"].includes(task.state)) {
       nextStatus = "in_progress";
-      nextPct = 50;
     }
 
     const { error } = await updateTaskWithFallback(supabase, task.id, {
       status: nextStatus,
-      completion_percentage: nextPct,
+      ...(nextStatus === "completed" ? { completion_percentage: 100 } : {}),
       updated_at: new Date().toISOString(),
     });
 
@@ -387,10 +371,10 @@ export function TeamMemberDashboard({
     if (!supabase) return notify("Database connection is unavailable.");
     if(needsReview(task) && ["In Review","Completed","Closed","Cancelled"].includes(task.state))return notify("This task is with the reviewer.");
     if(needsReview(task) && status==="completed")status="in_review";
-    const completion = pct !== undefined ? pct : status === "completed" ? 100 : status === "in_review" ? 85 : 50;
+    const completion = pct ?? (status === "completed" ? 100 : undefined);
     const { error } = await updateTaskWithFallback(supabase, task.id, {
       status,
-      completion_percentage: completion,
+      ...(completion === undefined ? {} : { completion_percentage: completion }),
       updated_at: new Date().toISOString(),
     });
     if (error) return notify(`Could not update task: ${error.message}`);
@@ -413,7 +397,7 @@ export function TeamMemberDashboard({
 
   return (
     <div className="flex flex-col gap-6 text-foreground font-sans">
-      {/* Top Banner & Search Navigation Bar */}
+{!embedded && (
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -483,6 +467,7 @@ export function TeamMemberDashboard({
           </button>
         </div>
       </div>
+)}
 
       {/* Start checklist: brief, files and requirements confirmed before work starts */}
       <KickoffCard profileId={profileId} projects={projects} tasks={tasks} />
@@ -491,8 +476,8 @@ export function TeamMemberDashboard({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column (8 cols on lg) */}
         <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-6 min-w-0">
-          {/* 1. Today Tasks Section */}
-          <section className="rounded-3xl border border-border bg-card p-5 sm:p-6 shadow-sm relative">
+          {!embedded && (
+<section className="rounded-3xl border border-border bg-card p-5 sm:p-6 shadow-sm relative">
             <div className="flex items-center justify-between gap-3 mb-5">
               <div className="flex items-center gap-2.5">
                 <div className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-500/10 text-emerald-500">
@@ -689,7 +674,7 @@ export function TeamMemberDashboard({
             )}
 
             {/* Motivational Banner Pill */}
-            {!bannerDismissed && (
+            {!bannerDismissed && todayTasks.length > 0 && (
               <div className="mt-5 flex items-center justify-between gap-3 rounded-2xl bg-neutral-900 text-white dark:bg-neutral-950 dark:border dark:border-border/80 px-4 py-3 shadow-md">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-emerald-500/20 text-emerald-400 text-sm">
@@ -710,6 +695,7 @@ export function TeamMemberDashboard({
               </div>
             )}
           </section>
+          )}
 
           {/* 2. Task Progress Section (Real Weekly Data) & Task Timeline Section (Real Milestones Only) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -749,7 +735,7 @@ export function TeamMemberDashboard({
                   <div className="flex items-end justify-between gap-2 h-44 px-2">
                     {weekDays.map((wd) => {
                       const dayTasks = myTasks.filter(
-                        (t) => t.due_at && formatDateKey(new Date(t.due_at)) === wd.key,
+                        (t) => t.due_at && studioDay(t.due_at) === wd.key,
                       );
                       const doneCount = dayTasks.filter((t) => ["Completed", "Closed"].includes(t.state)).length;
                       const calculatedPct = dayTasks.length > 0 ? Math.round((doneCount / dayTasks.length) * 100) : 0;
@@ -900,6 +886,8 @@ export function TeamMemberDashboard({
             </div>
           </div>
 
+          {!embedded && (
+          <>
           {/* Prompt to Task Quick Bar */}
           <PromptToTaskBar
             projects={projects}
@@ -988,7 +976,7 @@ export function TeamMemberDashboard({
 
                       <div className="flex items-center gap-3 shrink-0">
                         <span className="text-xs font-medium text-muted-foreground hidden sm:inline-block">
-                          {getTaskProgress(task)}%
+                          {recordedProgress(task) === null ? "—" : `${recordedProgress(task)}%`}
                         </span>
                         <StatusBadge status={task.state} task />
                       </div>
@@ -997,8 +985,12 @@ export function TeamMemberDashboard({
               )}
             </div>
           </section>
+          </>
+          )}
 
-          {/* 4. My Projects Summary Cards (Strictly Assigned Projects Only) */}
+          {projects.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No projects assigned. Your tasks are listed above.</p>
+          ) : (
           <section className="rounded-3xl border border-border bg-card p-5 sm:p-6 shadow-sm">
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -1049,6 +1041,7 @@ export function TeamMemberDashboard({
               )}
             </div>
           </section>
+          )}
         </div>
 
         {/* Right Column (4 cols on lg, 4 cols on xl): Calendar & Schedule */}
@@ -1185,7 +1178,7 @@ export function TeamMemberDashboard({
                 </p>
               )}
 
-              {/* Add task helper for this specific day */}
+              {!embedded && (
               <button
                 type="button"
                 onClick={() => openNewTaskModal(selectedDate)}
@@ -1194,6 +1187,7 @@ export function TeamMemberDashboard({
                 <Plus size={14} />
                 <span>Add task for {selectedDate}</span>
               </button>
+              )}
 
               {/* Quick Navigation Footer */}
               <div className="mt-4 pt-3 border-t border-border/60 flex items-center justify-between gap-2">
@@ -1205,6 +1199,7 @@ export function TeamMemberDashboard({
                   <CalendarIcon size={13} />
                   <span>Full Calendar</span>
                 </button>
+                {!embedded && (
                 <button
                   type="button"
                   onClick={() => setView(role === "Team Member" ? "My Work" : "Daily Work")}
@@ -1213,6 +1208,7 @@ export function TeamMemberDashboard({
                   <span>{role === "Team Member" ? "My Work" : "Daily Work"}</span>
                   <ArrowRight size={13} />
                 </button>
+                )}
               </div>
             </div>
           </div>

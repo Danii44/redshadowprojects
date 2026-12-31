@@ -15,6 +15,8 @@ interface QuickTaskModalProps {
   profileId: string;
   notify: (message: string) => void;
   onRefresh?: () => void;
+  initialTitle?: string;
+  initialAssigneeId?: string;
 }
 
 export function QuickTaskModal({
@@ -25,10 +27,12 @@ export function QuickTaskModal({
   profileId,
   notify,
   onRefresh,
+  initialTitle = "",
+  initialAssigneeId = "",
 }: QuickTaskModalProps) {
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initialTitle);
   const [projectId, setProjectId] = useState("");
-  const [assigneeId, setAssigneeId] = useState("");
+  const [assigneeId, setAssigneeId] = useState(initialAssigneeId);
   const [deadline, setDeadline] = useState("");
   const [priority, setPriority] = useState<"Normal" | "High" | "Urgent">("Normal");
   const [submitting, setSubmitting] = useState(false);
@@ -79,7 +83,7 @@ export function QuickTaskModal({
       notify("Task created successfully!");
       setTitle("");
       setProjectId("");
-      setAssigneeId("");
+      setAssigneeId(initialAssigneeId);
       setDeadline("");
       setPriority("Normal");
       onRefresh?.();
@@ -121,6 +125,7 @@ export function QuickTaskModal({
               type="text"
               required
               autoFocus
+              data-autofocus
               placeholder="e.g. Run thermal simulation on battery housing"
               value={title}
               onChange={(e) => setTitle(e.target.value)}

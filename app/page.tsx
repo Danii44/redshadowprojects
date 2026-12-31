@@ -480,6 +480,8 @@ export default function Home() {
         setMenuOpen={setMenuOpen}
         setAccountPanel={setAccountPanel}
         collapsed={sidebarCollapsed}
+        // Navigation tidiness only: a member with no project work has no use for project screens.
+        hideProjectModules={role === "Team Member" && memberAssignedProjects.length === 0 && !ownTasks.some((task) => task.project_id)}
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
       />
 
@@ -585,6 +587,8 @@ export default function Home() {
             {view === "Dashboard" && (
               <Dashboard
                 teams={teams}
+                teamMembers={teamMembers}
+                allTasks={tasks}
                 allProjects={role === "Team Member" ? memberAssignedProjects : projects}
                 selectedTeamId={selectedTeam?.id ?? "all"}
                 onTeamChange={(id) => {

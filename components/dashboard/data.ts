@@ -26,7 +26,9 @@ export function projectCounts(projects: Project[]) {
 }
 export function dateLabel(value?: string | null) {
   if (!value || !Number.isFinite(new Date(value).getTime())) return "—";
-  return new Date(value).toLocaleDateString(undefined, {
+  // Fixed locale and studio time zone, so server and browser render the same text.
+  return new Date(value).toLocaleDateString("en-US", {
+    timeZone: "Asia/Karachi",
     day: "numeric",
     month: "short",
     year: "numeric",

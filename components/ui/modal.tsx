@@ -23,11 +23,16 @@ export function Modal({
     const dialog = dialogRef.current;
     if (!dialog) return;
     const previousOverflow = document.body.style.overflow;
+    const opener = document.activeElement as HTMLElement | null;
     dialog.showModal();
+    // showModal picks the first button; a form can mark the field to start in instead.
+    dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     document.body.style.overflow = "hidden";
     return () => {
       dialog.close();
       document.body.style.overflow = previousOverflow;
+      // The dialog is unmounted on close, so put keyboard focus back on whatever opened it.
+      if (opener?.isConnected) opener.focus();
     };
   }, []);
 

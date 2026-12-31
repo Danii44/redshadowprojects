@@ -21,6 +21,7 @@ interface SidebarProps {
   setAccountPanel: (panel: "profile" | "password" | null) => void;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
+  hideProjectModules?: boolean;
 }
 
 export function Sidebar({
@@ -35,6 +36,7 @@ export function Sidebar({
   setAccountPanel,
   collapsed = false,
   onToggleCollapse,
+  hideProjectModules = false,
 }: SidebarProps) {
   const router = useRouter();
   const { setTheme } = useTheme();
@@ -102,7 +104,8 @@ export function Sidebar({
     };
   }, [accountMenu]);
 
-  const visibleNavItems = nav.filter(n => visibleViewsByRole[role]?.includes(n.label));
+  const projectModules: View[] = ["Projects", "Revisions", "Quality"];
+  const visibleNavItems = nav.filter(n => visibleViewsByRole[role]?.includes(n.label) && !(hideProjectModules && projectModules.includes(n.label)));
   const primaryLabels: View[] = role === "Team Member"
     ? ["Dashboard", "My Work", "Projects", "Calendar", "Revisions", "Quality", "Attendance"]
     : ["Dashboard", "Projects", "Tasks", "Revisions", "Quality", "My Tasks", "Attendance", "Calendar", "Team"];

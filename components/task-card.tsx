@@ -11,6 +11,7 @@ import {
   FileText,
 } from "lucide-react";
 import type { Task, User } from "@/lib/types";
+import { dueState } from "@/lib/task-focus";
 
 interface TaskCardProps {
   deadlineEditor?: React.ReactNode;
@@ -55,7 +56,6 @@ function getDeadlineInfo(due_at?: string | null): {
   const now = Date.now();
   const due = new Date(due_at).getTime();
   const diffMs = due - now;
-  const diffHours = diffMs / 3600000;
   const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
 
   const dateStr = new Date(due_at).toLocaleDateString([], {
@@ -68,8 +68,9 @@ function getDeadlineInfo(due_at?: string | null): {
     minute: "2-digit",
   });
 
-  if (diffMs < 0) {
-    const days = Math.abs(diffDays);
+  const state = dueState(due_at, now);
+  if (state === "overdue") {
+    const days = Math.max(0, Math.floor(-diffMs / 86400000));
     return {
       label: days === 0 ? "Overdue today" : `${days}d overdue`,
       sublabel: dateStr,
@@ -81,7 +82,7 @@ function getDeadlineInfo(due_at?: string | null): {
     };
   }
 
-  if (diffHours <= 24) {
+  if (state === "today") {
     return {
       label: "Due today",
       sublabel: timeStr,

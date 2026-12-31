@@ -10,11 +10,11 @@ import {
   CheckCircle2,
   CalendarCheck,
   Plus,
-  ListTodo,
   Bot,
 } from "lucide-react";
-import type { Project, Role, Task, Team, User, View } from "@/lib/types";
-import { DepartmentCards } from "@/components/dashboard/department-cards";
+import type { Project, Role, Task, Team, TeamMember, User, View } from "@/lib/types";
+import { DepartmentCards, DepartmentSwitcher } from "@/components/dashboard/department-cards";
+import { DepartmentWorkPanel, MemberWork, MyDayStrip } from "@/components/dashboard/department-work";
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { ApprovalPanel } from "@/components/dashboard/approval-panel";
 import { StatusOverview } from "@/components/dashboard/status-overview";
@@ -37,7 +37,7 @@ import {
 } from "./dashboard-greeting";
 import { TeamMemberDashboard } from "@/components/dashboard/team-member-dashboard";
 
-import { taskStatus } from "@/lib/task-focus";
+import { STUDIO_TIME_ZONE } from "@/lib/task-focus";
 import type { TaskFocus } from "@/lib/task-focus";
 
 interface DashboardProps {
@@ -63,6 +63,8 @@ interface DashboardProps {
   /** Department cards (Mechanical / PCB / Render) */
   teams?: Team[];
   allProjects?: Project[];
+  allTasks?: Task[];
+  teamMembers?: TeamMember[];
   selectedTeamId?: string;
   onTeamChange?: (teamId: string) => void;
 }
@@ -86,12 +88,15 @@ export function Dashboard({
   onRefresh,
   teams = [],
   allProjects,
+  allTasks,
+  teamMembers = [],
   selectedTeamId = "all",
   onTeamChange,
 }: DashboardProps) {
   const [now, setNow] = React.useState(() => Date.now());
   const [tableStatus, setTableStatus] = React.useState<string>("priority");
   const [quickTaskOpen, setQuickTaskOpen] = React.useState(false);
+  const [taskTitle, setTaskTitle] = React.useState("");
   const member = role === "Team Member";
   const [viewMode, setViewMode] = React.useState<"overview" | "member">(
     member ? "member" : "overview",
@@ -120,11 +125,20 @@ export function Dashboard({
     [tasks, profileId],
   );
   const visibleTasks = member ? myTasks : tasks;
+  const companyWide = role === "Admin" || role === "Operations Lead";
+  // With no project in view (for example Marketing), show task work instead of an empty project layout.
+  const taskOnly = projects.length === 0;
+  const department = teams.find((team) => team.id === selectedTeamId);
   const counts = useMemo(() => projectCounts(projects), [projects]);
   const active = useMemo(
     () => projects.filter(isActiveProject).length,
     [projects],
   );
+  const overview = !member && viewMode === "overview";
+  // With one department picked, its queue leads and the other cards fold away.
+  const focused = Boolean(department) && teams.length > 1;
+  const self = people.find((person) => person.id === profileId) ?? ({ id: profileId, name: userName, role: "team_member" } as User);
+  const openTaskModal = (title: string) => { setTaskTitle(title); setQuickTaskOpen(true); };
   const select = (id: string) =>
     onSelectProject ? onSelectProject(id) : setView("Projects");
   const allMetrics = [
@@ -177,60 +191,23 @@ export function Dashboard({
       onClick: () => filterTableTo("delivered"),
     },
   ];
-  const memberMetrics = [
-    {
-      label: "Assigned Projects",
-      value: projects.length,
-      detail: `${active} active projects`,
-      icon: Layers3,
-      tone: "neutral",
-      onClick: () => filterTableTo("all"),
-    },
-    {
-      label: "Active Projects",
-      value: active,
-      detail: "Ongoing assignments",
-      icon: Activity,
-      tone: "cyan",
-      onClick: () => filterTableTo("in_progress"),
-    },
-    {
-      label: "My Tasks",
-      value: myTasks.filter(isActiveTask).length,
-      detail: "Active assignments",
-      icon: ListTodo,
-      tone: "blue",
-      onClick: () => setView(member ? "My Work" : "My Tasks"),
-    },
-    {
-      label: "In Progress",
-      value: myTasks.filter((task) => taskStatus(task) === "in_progress").length,
-      detail: "Work underway",
-      icon: Activity,
-      tone: "cyan",
-      onClick: () => setView(member ? "My Work" : "My Tasks"),
-    },
-    {
-      label: "In Review / Revision",
-      value: myTasks.filter((task) =>
-        ["in_review", "in_revision"].includes(taskStatus(task)),
-      ).length,
-      detail: "Awaiting feedback",
-      icon: MessageSquare,
-      tone: "amber",
-      onClick: () => onTaskQueue ? onTaskQueue("review") : setView(member ? "My Work" : "My Tasks"),
-    },
-    {
-      label: "Completed",
-      value: myTasks.filter((task) =>
-        ["completed", "closed"].includes(taskStatus(task)),
-      ).length,
-      detail: "Finished tasks",
-      icon: CheckCircle2,
-      tone: "green",
-      onClick: () => setView(member ? "My Work" : "My Tasks"),
-    },
-  ];
+  const departmentCards = (
+    <>
+      <DepartmentCards
+        projects={allProjects ?? projects}
+        tasks={allTasks ?? tasks}
+        memberships={teamMembers}
+        people={people}
+        teams={teams}
+        selectedTeamId={selectedTeamId}
+        onTeamChange={onTeamChange}
+        now={now}
+      />
+      {role !== "Admin" && (
+        <p className="text-xs text-muted-foreground">Department counts include only what your account can read.</p>
+      )}
+    </>
+  );
   return (
     <LazyMotion features={domAnimation} strict>
       <div className="studio-dashboard">
@@ -238,11 +215,33 @@ export function Dashboard({
           <div>
             <p className="studio-eyebrow">Red Shadow Designs / Studio Dashboard{teamName !== "All departments" && ` / ${teamName}`}</p>
             <div className="studio-greeting-title">
-              <h1>{dashboardGreeting(now)}, {userName}.</h1>
+              <h1>{member ? "My Work" : `${dashboardGreeting(now)}, ${userName}.`}</h1>
             </div>
-            <p>Here&apos;s what&apos;s happening with your projects today.</p>
+            <p>
+              {member
+                ? `${userName} · ${new Date(now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: STUDIO_TIME_ZONE })}`
+                : <>Here&apos;s what&apos;s happening with your {taskOnly ? "work" : "projects"} today.</>}
+            </p>
           </div>
           <div className="studio-page-actions">
+            {member && (
+              <>
+                {!taskOnly && (
+                  <button className="studio-button" onClick={() => setView("AI Assistant")}>
+                    <Bot size={16} className="text-primary" />
+                    AI Insights
+                  </button>
+                )}
+                <button className="studio-button" onClick={() => openTaskModal("")}>
+                  <Plus size={16} />
+                  Add task
+                </button>
+                <button className="studio-button studio-button--primary" onClick={() => setView("My Work")}>
+                  <CalendarCheck size={16} />
+                  Log progress
+                </button>
+              </>
+            )}
             {!member && (
               <div className="inline-flex rounded-xl bg-subtle p-1 border border-border text-xs font-semibold mr-1">
                 <button
@@ -269,71 +268,77 @@ export function Dashboard({
                 </button>
               </div>
             )}
-            <button
-              className="studio-button"
-              onClick={() => setView("AI Assistant")}
-              title="Open AI Project Coordinator"
-            >
-              <Bot size={16} className="text-primary" />
-              AI Insights
-            </button>
-            <button
-              className="studio-button"
-              onClick={() => setView(member ? "My Work" : "Daily Work")}
-            >
-              <CalendarCheck size={16} />
-              {member ? "My Work" : "Daily Work"}
-              <span className="studio-button-count">
-                {visibleTasks.filter(isActiveTask).length}
-              </span>
-            </button>
             {!member && (
               <>
                 <button
                   className="studio-button"
-                  onClick={() => setQuickTaskOpen(true)}
+                  onClick={() => setView("AI Assistant")}
+                  title="Open AI Project Coordinator"
                 >
+                  <Bot size={16} className="text-primary" />
+                  AI Insights
+                </button>
+                <button className="studio-button" onClick={() => setView("Daily Work")}>
+                  <CalendarCheck size={16} />
+                  Daily Work
+                  <span className="studio-button-count">{visibleTasks.filter(isActiveTask).length}</span>
+                </button>
+                <button className="studio-button" onClick={() => openTaskModal("")}>
                   <Plus size={16} />
                   New Task
                 </button>
-                <button
-                  className="studio-button studio-button--primary"
-                  onClick={() =>
-                    onCreateProject ? onCreateProject() : setView("Projects")
-                  }
-                >
-                  <Plus size={16} />
-                  New Project
-                </button>
+                {/* The database lets only admins and operations leads create projects. */}
+                {companyWide && (
+                  <button
+                    className="studio-button studio-button--primary"
+                    onClick={() => (onCreateProject ? onCreateProject() : setView("Projects"))}
+                  >
+                    <Plus size={16} />
+                    New Project
+                  </button>
+                )}
               </>
             )}
           </div>
         </header>
-        <DashboardGreeting
-          now={now}
-          role={role}
-          tasks={visibleTasks}
-          projects={projects}
-        />
-        {!member && viewMode === "overview" && teams.length > 0 && (
-          <DepartmentCards
-            projects={allProjects ?? projects}
-            teams={teams}
-            selectedTeamId={selectedTeamId}
-            onTeamChange={onTeamChange}
+        {/* Department cards and the queue already carry these counts. */}
+        {!member && !(overview && teams.length > 0) && (
+          <DashboardGreeting now={now} role={role} tasks={visibleTasks} projects={projects} />
+        )}
+        {member && <MemberWork tasks={myTasks} now={now} onOpenTask={onOpenTask} />}
+        {!member && role !== "Admin" && (
+          <MyDayStrip tasks={myTasks} now={now} onOpenTask={onOpenTask} onLogProgress={() => setView("My Tasks")} />
+        )}
+        {overview && focused && <DepartmentSwitcher teams={teams} selectedTeamId={selectedTeamId} onTeamChange={onTeamChange} />}
+        {overview && !focused && teams.length > 0 && departmentCards}
+        {overview && (department || taskOnly) && (
+          <DepartmentWorkPanel
+            teamName={department?.name ?? "Your team"}
+            tasks={tasks}
+            members={teamPeople}
             now={now}
+            onOpenTask={onOpenTask}
+            onViewAll={() => setView("Tasks")}
+            onAddTask={role === "Admin" ? openTaskModal : undefined}
+            note={role === "Admin" ? undefined : "You see only the tasks your account can read. Other people's tasks without a project are visible to admins only."}
           />
         )}
-        <div
-          className={`studio-metrics ${member ? "studio-metrics--member" : ""}`}
-        >
-          {(member ? memberMetrics : allMetrics).map((metric) => (
-            <MetricCard key={metric.label} {...metric} />
-          ))}
-        </div>
+        {overview && focused && (
+          <details className="rounded-2xl border border-border bg-card p-3">
+            <summary className="cursor-pointer text-sm font-semibold">All departments overview</summary>
+            <div className="mt-3 flex flex-col gap-2">{departmentCards}</div>
+          </details>
+        )}
+        {!member && !taskOnly && (
+          <div className="studio-metrics">
+            {allMetrics.map((metric) => (
+              <MetricCard key={metric.label} {...metric} />
+            ))}
+          </div>
+        )}
 
         {/* Dashboard Body: If Team Member (or TaskMaster Hub mode), show dedicated TeamMemberDashboard */}
-        {member || viewMode === "member" ? (
+        {(member && !taskOnly) || (!member && viewMode === "member") ? (
           <TeamMemberDashboard
             userName={userName}
             role={role}
@@ -348,12 +353,13 @@ export function Dashboard({
             setView={setView}
             notify={notify}
             onRefresh={onRefresh}
+            embedded={member}
           />
-        ) : (
+        ) : member || taskOnly ? null : (
           /* 2-Column Linear Workspace Layout: Primary Projects on Left, Triage/Insights on Right */
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="grid grid-cols-1 2xl:grid-cols-12 gap-5 items-start">
             {/* Main Operational Column: Projects Table (7 cols on lg, 8 cols on xl) */}
-            <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-5 min-w-0">
+            <div className="2xl:col-span-8 flex flex-col gap-5 min-w-0">
               <ProjectTable
                 personal={role !== "Admin" && role !== "Operations Lead"}
                 projects={projects}
@@ -367,7 +373,7 @@ export function Dashboard({
             </div>
 
             {/* Triage & Companion Column: Approvals, Deadlines, and Studio Health (5 cols on lg, 4 cols on xl) */}
-            <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-5 min-w-0">
+            <div className="grid grid-cols-1 md:grid-cols-2 items-start 2xl:col-span-4 2xl:grid-cols-1 gap-5 min-w-0">
               <ApprovalPanel
                 onOpenTask={onOpenTask}
                 now={now}
@@ -389,6 +395,8 @@ export function Dashboard({
               />
 
               <AttentionList
+                tasks={visibleTasks}
+                onOpenTask={onOpenTask}
                 projects={projects}
                 people={people}
                 now={now}
@@ -414,10 +422,14 @@ export function Dashboard({
           </div>
         )}
         <QuickTaskModal
+          key={`${selectedTeamId}:${taskTitle}`}
+          initialTitle={taskTitle}
+          initialAssigneeId={member ? profileId : ""}
           open={quickTaskOpen}
           onClose={() => setQuickTaskOpen(false)}
           projects={projects}
-          people={people}
+          // Members add work for themselves; a department suggestion offers that department only.
+          people={member ? [self] : taskTitle && department ? teamPeople : people}
           profileId={profileId}
           notify={notify}
           onRefresh={onRefresh}

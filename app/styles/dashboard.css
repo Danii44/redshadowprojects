@@ -646,7 +646,18 @@ button.studio-list-row:hover {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  min-width: 1150px;
+  min-width: 940px;
+}
+
+/* Start date gives way first, so deadline, status and actions stay on screen. */
+.studio-project-table .studio-col-wide {
+  display: none;
+}
+
+@media (min-width: 1700px) {
+  .studio-project-table .studio-col-wide {
+    display: table-cell;
+  }
 }
 
 .studio-project-table th {

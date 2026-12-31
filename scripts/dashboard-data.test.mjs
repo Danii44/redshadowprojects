@@ -130,8 +130,12 @@ assert.match(html, /Assigned membership project/);
 assert.match(html, /Led project/); // The richer portfolio includes healthy active work.
 assert.match(html, /Assigned active task/);
 assert.match(html, /Review task/);
-assert.match(html, /My active tasks/);
-assert.match(html, /Active Projects<\/span>[\s\S]*?studio-metric-value">2<\/p>/);
+// A member gets one "My Work" header and one checklist: no second greeting, task list or counter tiles.
+assert.equal(html.match(/<h1/g).length, 1);
+assert.match(html, /<h1>My Work<\/h1>/);
+assert.match(html, /aria-label="Next task"/);
+assert.doesNotMatch(html, /My active tasks|Today Tasks|studio-metric|studio-briefing|Start Your Day|TaskMaster/);
+assert.equal(html.match(/>AI Insights</g).length, 1);
 assert.doesNotMatch(
   html,
   /Another member&#x27;s task|Other person&#x27;s project|No active tasks assigned|not assigned to any projects/,
@@ -265,11 +269,13 @@ const scopedLead = renderToStaticMarkup(React.createElement(Dashboard, {
   projects, tasks:[assignedReview], role:"Project Leader", profileId:"member", userName:"Sample Leader", setView(){}, notify(){},
 }));
 assert.match(scopedLead, /Request Changes/, "Leads can review submissions in projects they lead");
-assert.match(leaderHtml, /New Project/);
+// projects insert: admins and operations leads only (see scripts/department-access-db.test.cjs).
+assert.doesNotMatch(leaderHtml, /New Project/);
+assert.match(leaderHtml, /New Task/);
 const emptyHtml = renderToStaticMarkup(React.createElement(Dashboard, {
   projects: [], tasks: [], role: "Team Member", profileId: "member", userName: "Sample Member", setView() {}, notify() {},
 }));
-assert.match(emptyHtml, /No projects/);
+assert.match(emptyHtml, /Nothing assigned right now/);
 console.log(
   "Dashboard regression passed: role visibility, membership, task counts, real progress, urgency ordering, 7-day window, and 15-row pagination.",
 );
@@ -327,6 +333,95 @@ assert.equal(scopeWorkspaceToTeam(undefined, memberships, scopeTasks, scopeProje
 assert.equal(scopeWorkspaceToTeam({ id: "empty" }, memberships, scopeTasks, scopeProjects, scopePeople).tasks.length, 0);
 console.log("Department scope regressions passed: project departments and legacy assignee fallback work, and other-department tasks are excluded, and tasks without a project follow their assignee's department.");
 
+const { summarizeDepartments, workQueue, taskFlag, taskSuggestions } = load(resolve(root, "lib/department-summary.ts"));
+const now0 = Date.parse("2027-01-05T12:00:00");
+const six = ["Mechanical Design Team", "PCB Design Team", "Render and Animation Team", "Marketing", "House Keeping", "HR"].map((name, i) => ({ id: `d${i}`, name }));
+const extra = [...six, { id: "d9", name: "Quality Lab" }];
+const crew = [{ team_id: "d3", user_id: "mk" }, { team_id: "d9", user_id: "ql" }];
+const work = [
+  { id: "1", assignee_id: "mk", project_id: null, status: "in_progress", state: "In Progress", due_at: "2027-01-04T10:00:00" },
+  { id: "2", assignee_id: "mk", project_id: null, status: "in_progress", state: "In Progress", blocked_reason: "waiting" },
+  { id: "3", assignee_id: "mk", project_id: null, status: "completed", state: "Completed" },
+  { id: "4", assignee_id: "ql", project_id: null, status: "open", state: "Open" },
+];
+const cards = summarizeDepartments(extra, crew, [], work, [{ id: "mk" }, { id: "ql" }], now0);
+assert.equal(cards.length, 7, "every configured department appears, including empty and new ones");
+const marketing = cards.find(c => c.team.name === "Marketing");
+assert.deepEqual([marketing.members, marketing.tasks, marketing.overdue, marketing.blocked, marketing.projects], [1, 2, 1, 1, 0]);
+assert.equal(cards.find(c => c.team.name === "Quality Lab").tasks, 1);
+assert.equal(cards.find(c => c.team.name === "HR").tasks, 0);
+assert.deepEqual(workQueue(work, now0).map(t => t.id), ["1", "2", "4"]);
+assert.equal(taskFlag({ status: "in_review", state: "In Review", due_at: "2027-01-01" }, now0), "review");
+assert.deepEqual(taskSuggestions("Quality Lab"), ["Task: "]);
+assert.ok(taskSuggestions("Marketing").every(s => !/send /i.test(s) || /do not send/i.test(s)));
+const marketingHtml = renderToStaticMarkup(React.createElement(Dashboard, {
+  projects: [], tasks: work.slice(0, 3), allTasks: work, teams: extra, teamMembers: crew, selectedTeamId: "d3", teamName: "Marketing",
+  teamPeople: [{ id: "mk", name: "Sample Marketer" }], people: [{ id: "mk", name: "Sample Marketer" }], role: "Admin", profileId: "boss", userName: "Sample Admin", setView() {}, notify() {},
+}));
+assert.match(marketingHtml, /Marketing · work queue/);
+assert.match(marketingHtml, /Lead research/);
+assert.doesNotMatch(marketingHtml, /Total Projects|studio-project-table|My day/);
+const soloHtml = renderToStaticMarkup(React.createElement(Dashboard, {
+  projects: [], tasks: work.slice(0, 1), role: "Team Member", profileId: "mk", userName: "Sample Member", setView() {}, notify() {},
+}));
+assert.match(soloHtml, /aria-label="Next task"/);
+assert.doesNotMatch(soloHtml, /Assigned Projects|Active Projects|My Projects|New Project/);
+const { dueState, recordedProgress, matchesTaskFocus: focusMatch } = load(resolve(root, "lib/task-focus.ts"));
+const noon = Date.parse("2027-01-05T07:00:00Z"); // 12:00 in Karachi
+assert.equal(dueState("2027-01-05T00:00:00+00:00", noon), "today", "a date-only deadline lasts the whole day");
+assert.equal(dueState("2027-01-05", noon), "today");
+assert.equal(dueState("2027-01-04T00:00:00.000Z", noon), "overdue");
+assert.equal(dueState("2027-01-05T06:00:00Z", noon), "overdue", "a timed deadline passes at its time");
+assert.equal(dueState("2027-01-05T12:00:00Z", noon), "today");
+assert.equal(dueState("2027-01-05T20:00:00Z", noon), "upcoming", "already the next day in Karachi");
+assert.equal(dueState(null, noon), null);
+// Karachi midnight is 19:00 UTC.
+const beforeMidnight = Date.parse("2027-01-05T18:59:00Z"), afterMidnight = Date.parse("2027-01-05T19:01:00Z");
+assert.equal(dueState("2027-01-05", beforeMidnight), "today");
+assert.equal(dueState("2027-01-05", afterMidnight), "overdue");
+assert.equal(dueState("2027-01-06", afterMidnight), "today");
+const { dateLabel } = load(resolve(root, "components/dashboard/data.ts"));
+assert.equal(dateLabel("2027-01-05T00:00:00+00:00"), "Jan 5, 2027");
+assert.equal(dateLabel("2027-01-05T19:30:00Z"), "Jan 6, 2027", "labels use the Karachi day");
+const submitted = { state: "In Review", status: "in_review", due_at: "2027-01-01" };
+assert.ok(!focusMatch(submitted, "overdue", noon), "submitted work is not overdue for the assignee");
+assert.equal(recordedProgress({ state: "In Progress", completion_percentage: 0 }), null);
+assert.equal(recordedProgress({ state: "In Review" }), null);
+assert.equal(recordedProgress({ state: "Open", completion_percentage: 40 }), 40);
+assert.equal(recordedProgress({ state: "Completed", status: "completed" }), 100);
+
+// Real-shaped fictional rows, rendered for each role.
+const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10) + "T00:00:00+00:00";
+const row = (id, title, assignee_id, extra = {}) => ({ id, title, assignee_id, project_id: null, status: "open", state: "Open", priority: "normal", completion_percentage: 0, due_at: day(3), due: day(3), ...extra });
+const hrRows = [row("h1", "Onboarding step: desk setup", "hr"), row("h2", "Office policy task: review", "hr", { status: "in_review", state: "In Review", due_at: day(-2) })];
+const view = (props) => renderToStaticMarkup(React.createElement(Dashboard, { projects: [], tasks: [], userName: "Sample", setView() {}, notify() {}, ...props }));
+const hrHtml = view({ role: "Team Member", profileId: "hr", tasks: hrRows, teamName: "HR" });
+assert.match(hrHtml, /Due today \(0\)/, "future work is never listed as due today");
+assert.match(hrHtml, /Next up \(1\)/);
+assert.doesNotMatch(hrHtml, /\d+%|Not logged/, "a stored 0 is shown as no percentage");
+assert.match(hrHtml, /Waiting for review \(1\)/);
+assert.doesNotMatch(hrHtml, /Overdue \(|AI Insights|New Project/);
+assert.equal(hrHtml.split("Office policy task: review").length - 1, 1, "each task is listed once");
+
+const companyTeams = [{ id: "d3", name: "Marketing" }, { id: "d5", name: "HR" }];
+const opsHtml = view({ role: "Operations Lead", profileId: "ops", teams: companyTeams, teamMembers: [], selectedTeamId: "d3", tasks: [] });
+assert.match(opsHtml, /aria-label="Department"/);
+assert.match(opsHtml, /All departments overview/);
+assert.ok(opsHtml.indexOf("work queue") < opsHtml.indexOf("All departments overview"), "the chosen queue comes before the other cards");
+assert.match(opsHtml, /account can read/);
+assert.doesNotMatch(opsHtml, /Add task:|studio-briefing/);
+
+const lateRows = [row("o1", "Late follow-up", "mk", { due_at: day(-1) })];
+const cardsHtml = view({ role: "Admin", profileId: "boss", teams: companyTeams, teamMembers: [{ team_id: "d3", user_id: "mk" }], projects, tasks: lateRows, allTasks: lateRows, people: [{ id: "mk", name: "Sample Marketer", role: "team_member" }] });
+assert.match(cardsHtml, /Needs attention[\s\S]*Late follow-up/, "overdue tasks counted on cards are also listed");
+
+// Suggested-task dialog: rendered only, nothing is submitted.
+const { QuickTaskModal } = load(resolve(root, "components/dashboard/quick-task-modal.tsx"));
+const dialog = (props) => renderToStaticMarkup(React.createElement(QuickTaskModal, { open: true, onClose() {}, projects: [], profileId: "boss", notify() {}, people: [{ id: "mk", name: "Sample Marketer", role: "team_member" }], ...props }));
+assert.match(dialog({ initialTitle: "Follow-up: " }), /value="Follow-up: "/);
+assert.match(dialog({ initialAssigneeId: "mk" }), /<option value="mk" selected="">Sample Marketer/);
+console.log("Role and department view regressions passed.");
+
 const { TaskDeadlineEditor } = load(resolve(root, "components/tasks/task-deadline-editor.tsx"));
 const deadlineProps = { task: { id: "deadline-task", title: "Sample deadline task" }, notify() {}, onRefresh() {} };
 assert.match(renderToStaticMarkup(React.createElement(TaskDeadlineEditor, { ...deadlineProps, role: "Admin" })), /Change deadline/);
@@ -364,14 +459,14 @@ assert.match(emptyTeamHtml, /Reset filters/);
 assert.match(managerPanelHtml, /Change deadline/);
 assert.match(memberPanelHtml, /Submit for review/);
 assert.match(html, /studio-greeting-title/);
-assert.equal((html.match(/class="studio-metric"/g) ?? []).length, 6);
+assert.equal((html.match(/class="studio-metric"/g) ?? []).length, 0, "members see no duplicate counter tiles");
 console.log("Simplified task UX regressions passed: department filtering, empty states, compact list, and role-specific detail actions.");
 
 const { matchesTaskFocus } = load(resolve(root, "lib/task-focus.ts"));
 const focusNow = new Date(2026, 9, 7, 12).getTime();
 const overdueTask = { ...taskFixture, due_at: new Date(focusNow - 3600000).toISOString(), blocked_reason: "Waiting for client dimensions" };
 assert.equal(matchesTaskFocus(overdueTask, "overdue", focusNow), true);
-assert.equal(matchesTaskFocus(overdueTask, "today", focusNow), true);
+assert.equal(matchesTaskFocus(overdueTask, "today", focusNow), false, "an overdue task is not also due today");
 assert.equal(matchesTaskFocus(overdueTask, "blocked", focusNow), true);
 for (const status of ["completed", "closed", "cancelled"]) {
   for (const focus of ["overdue", "today", "blocked", "unassigned", "review"]) {

@@ -22,7 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { isActiveProject } from "@/components/dashboard/data";
-import { matchesTaskFocus, TASK_FOCUS_LABELS, type TaskFocus } from "@/lib/task-focus";
+import { matchesTaskFocus, TASK_FOCUS_LABELS, type TaskFocus, dueState } from "@/lib/task-focus";
 import { canEdit, syncProjectStatusOnTaskAssignment, updateTaskWithFallback } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 import type { MyTaskBucket, Project, Role, Task, User } from "@/lib/types";
@@ -171,7 +171,8 @@ export function PersonalTasksView({
     return () => window.clearInterval(timer);
   }, []);
 
-  const todayLabel = new Intl.DateTimeFormat(undefined, {
+  const todayLabel = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Karachi",
     weekday: "long",
     month: "long",
     day: "numeric",
@@ -275,7 +276,7 @@ export function PersonalTasksView({
   }, [focus, now, query, statusTab, tasks]);
 
   const overdueTasks = filteredTasks.filter(
-    (task) => !isFinished(task) && task.due_at && localDate(new Date(task.due_at)) < currentDate,
+    (task) => !isFinished(task) && task.due_at && dueState(task.due_at, now) === "overdue",
   );
 
   const todayTasksList = useMemo(() => {
@@ -299,10 +300,10 @@ export function PersonalTasksView({
   const completedTasks = filteredTasks.filter(isFinished);
   const activeCount = tasks.filter((task) => !isFinished(task)).length;
   const dueTodayCount = tasks.filter(
-    (task) => !isFinished(task) && task.due_at && localDate(new Date(task.due_at)) === currentDate,
+    (task) => !isFinished(task) && task.due_at && dueState(task.due_at, now) === "today",
   ).length;
   const overdueCount = tasks.filter(
-    (task) => !isFinished(task) && task.due_at && localDate(new Date(task.due_at)) < currentDate,
+    (task) => !isFinished(task) && task.due_at && dueState(task.due_at, now) === "overdue",
   ).length;
   const completedTodayCount = tasks.filter(
     (task) => isFinished(task) && task.updated_at && localDate(new Date(task.updated_at)) === currentDate,
@@ -537,7 +538,7 @@ export function PersonalTasksView({
     setLoggingProgressTask(target);
     setProgressForm({
       notes: "",
-      completionPct: target.completion_percentage ?? 50,
+      completionPct: target.completion_percentage ?? 0,
       hoursSpent: "4",
       blocker: target.blocked_reason || "",
       taskState: (target.state === "In Review" ? "In Review" : "In Progress") as "In Progress" | "In Review" | "Completed",
@@ -597,8 +598,8 @@ export function PersonalTasksView({
   const renderTask = (task: Task, bucket?: MyTaskBucket, ordered?: Task[]) => {
     const position=ordered?.findIndex(t=>t.id===task.id)??-1;
     const isCompleted = isFinished(task);
-    const isOverdue = !isCompleted && task.due_at && localDate(new Date(task.due_at)) < currentDate;
-    const isDueToday = !isCompleted && task.due_at && localDate(new Date(task.due_at)) === currentDate;
+    const isOverdue = !isCompleted && task.due_at && dueState(task.due_at, now) === "overdue";
+    const isDueToday = !isCompleted && task.due_at && dueState(task.due_at, now) === "today";
 
     return (
       <article

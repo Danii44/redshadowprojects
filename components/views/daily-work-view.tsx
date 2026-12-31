@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { canReviewTask } from "@/lib/workflow";
 import type { Project, Role, Task, User } from "@/lib/types";
+import { dueState } from "@/lib/task-focus";
 import { getAppRole, getInitials, updateTaskWithFallback, syncProjectStatusOnTaskAssignment } from "@/lib/utils";
 import { supabase } from "@/lib/supabase";
 
@@ -232,29 +233,18 @@ export function DailyWorkView({
     [myAssignedTasks, people, selectedMemberFilter],
   );
 
+  const [clock] = useState(() => Date.now());
+
   const todaySummary = useMemo(() => {
-    const today = new Date();
-    const dueTodayCount = filteredAssignedTasks.filter((task) => {
-      if (!task.due_at) return false;
-      const dueDate = new Date(task.due_at);
-      return (
-        dueDate.toDateString() === today.toDateString() &&
-        !["Completed", "Closed", "Cancelled"].includes(task.state)
-      );
-    }).length;
+    const dueOf = (task: (typeof filteredAssignedTasks)[number]) =>
+      ["Completed", "Closed", "Cancelled", "In Review"].includes(task.state) ? null : dueState(task.due_at, clock);
+    const dueTodayCount = filteredAssignedTasks.filter((task) => dueOf(task) === "today").length;
 
     const blockedCount = filteredAssignedTasks.filter(
       (task) => task.state === "In Review" || task.state === "In Revision",
     ).length;
 
-    const overdueCount = filteredAssignedTasks.filter((task) => {
-      if (!task.due_at) return false;
-      const dueDate = new Date(task.due_at);
-      return (
-        dueDate.getTime() < today.getTime() &&
-        !["Completed", "Closed", "Cancelled"].includes(task.state)
-      );
-    }).length;
+    const overdueCount = filteredAssignedTasks.filter((task) => dueOf(task) === "overdue").length;
 
     return {
       total: filteredAssignedTasks.length,
@@ -262,7 +252,7 @@ export function DailyWorkView({
       blocked: blockedCount,
       overdue: overdueCount,
     };
-  }, [filteredAssignedTasks]);
+  }, [filteredAssignedTasks, clock]);
 
   const completedTodayTasks = useMemo(() => {
     const today = new Date();
@@ -507,7 +497,7 @@ export function DailyWorkView({
       setLoggingProgressTask(firstActive);
       setProgressForm({
         notes: "",
-        completionPct: firstActive.completion_percentage ?? 50,
+        completionPct: firstActive.completion_percentage ?? 0,
         hoursSpent: "4",
         blocker: firstActive.blocked_reason ?? "",
         taskState: firstActive.state === "In Progress" ? firstActive.state : "In Progress",

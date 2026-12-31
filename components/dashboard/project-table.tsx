@@ -253,7 +253,8 @@ export function ProjectTable({
           </button>
         </div>
       )}
-      <div className="studio-table-scroll">
+      <p className="px-4 pb-1 text-xs text-muted-foreground xl:hidden">Scroll the table sideways for dates and actions.</p>
+      <div className="studio-table-scroll" role="region" aria-label="Projects table" tabIndex={0}>
         <table>
           <caption className="sr-only">
             Studio projects with assignments, status, dates and recorded
@@ -303,7 +304,7 @@ export function ProjectTable({
               </th>
               <th scope="col">Assigned</th>
               <th scope="col">Phase / Status</th>
-              <th scope="col">Start date</th>
+              <th scope="col" className="studio-col-wide">Start date</th>
               <th
                 scope="col"
                 aria-sort={sort === "deadline" ? "ascending" : "none"}
@@ -364,7 +365,7 @@ export function ProjectTable({
                     <StatusBadge status={project.status} />
                     <p className="studio-meta mt-1">{project.phase}</p>
                   </td>
-                  <td className="studio-table-date">
+                  <td className="studio-col-wide studio-table-date">
                     {dateLabel(project.start_date)}
                   </td>
                   <td className="studio-table-date">
