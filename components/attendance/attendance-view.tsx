@@ -5,8 +5,10 @@
 // + login log + CSV export for a date range. Matches can_see_attendance() (20261231b).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { mergeAttendance, type OfficeDay } from "@/lib/attendance-merge";
 import { hours, localDay, modeLabel, time, type AttendanceRow, type LoginEvent } from "@/lib/attendance";
 import type { Role, User } from "@/lib/types";
+import { MyAttendanceTable } from "./my-attendance-table";
 import { OfficeAttendanceView } from "./office-attendance-view";
 
 const day = (offset: number) => {
@@ -15,10 +17,11 @@ const day = (offset: number) => {
   return localDay(d);
 };
 
-// Two tabs (Danish, 31 Dec 2026): "Portal check-ins" (staff check in / out in the portal) and
-// "Office attendance" (read-only records from the office attendance machine).
+// Admin has two tabs: "Portal check-ins" and "Office attendance" (read-only machine records).
+// Everyone else has one view that merges both into one row per day (Danish, 1 Jan 2027).
 export function AttendanceView({ role, profileId, people }: { role: Role; profileId: string; people: User[] }) {
   const [tab, setTab] = useState<"portal" | "office">("portal");
+  const admin = role === "Admin";
   const tabBtn = (key: "portal" | "office", label: string) => (
     <button
       type="button"
@@ -34,12 +37,14 @@ export function AttendanceView({ role, profileId, people }: { role: Role; profil
     <section className="flex flex-col gap-4 text-foreground">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h1 className="text-2xl font-bold">Attendance</h1>
-        <div className="flex gap-2" role="tablist" aria-label="Attendance views">
-          {tabBtn("portal", "Portal check-ins")}
-          {tabBtn("office", "Office attendance")}
-        </div>
+        {admin && (
+          <div className="flex gap-2" role="tablist" aria-label="Attendance views">
+            {tabBtn("portal", "Portal check-ins")}
+            {tabBtn("office", "Office attendance")}
+          </div>
+        )}
       </div>
-      {tab === "portal" ? (
+      {!admin || tab === "portal" ? (
         <PortalCheckins role={role} profileId={profileId} people={people} />
       ) : (
         <OfficeAttendanceView role={role} profileId={profileId} people={people} />
@@ -54,6 +59,8 @@ function PortalCheckins({ role, profileId, people }: { role: Role; profileId: st
   const [from, setFrom] = useState(day(-29));
   const [rows, setRows] = useState<AttendanceRow[]>([]);
   const [logins, setLogins] = useState<LoginEvent[]>([]);
+  const [office, setOffice] = useState<OfficeDay[]>([]);
+  const [officeError, setOfficeError] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<string>("");
@@ -68,6 +75,15 @@ function PortalCheckins({ role, profileId, people }: { role: Role; profileId: st
     let l = supabase.from("login_events").select("*").gte("at", new Date(Date.now() - 30 * 86400000).toISOString()).order("at", { ascending: false });
     if (!manager) l = l.eq("user_id", profileId);
     const b = await l.limit(2000);
+    if (!manager) {
+      const o = await supabase
+        .from("office_attendance")
+        .select("work_date,status,work_location,check_in_at,check_out_at,late_minutes,total_work_minutes")
+        .eq("user_id", profileId)
+        .gte("work_date", day(-29));
+      setOfficeError(Boolean(o.error));
+      setOffice(o.error ? [] : (o.data as OfficeDay[]));
+    }
     setLoading(false);
     if (a.error) return setError("Attendance is not set up yet – run the 20261228b_attendance.sql migration.");
     setError("");
@@ -103,7 +119,7 @@ function PortalCheckins({ role, profileId, people }: { role: Role; profileId: st
         <p className="text-sm text-muted-foreground">
           {manager
             ? "Who checked in, from where, hours, daily reports, blockers and portal logins."
-            : "Your check-ins, daily reports and portal logins (last 30 days)."}
+            : "Your attendance and daily reports (last 30 days). Office machine times are used when available, otherwise your portal check-in."}
         </p>
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
@@ -188,19 +204,8 @@ function PortalCheckins({ role, profileId, people }: { role: Role; profileId: st
       {!manager && (
         <div className={card}>
           <h2 className="text-sm font-bold">My last 30 days</h2>
-          <table className="mt-2 w-full text-left text-xs">
-            <thead className="text-[11px] uppercase text-muted-foreground"><tr><th className="py-2">Date</th><th>From</th><th>In</th><th>Out</th><th>Hours</th><th>Report</th></tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id} className="border-t border-border align-top">
-                  <td className="py-2">{r.work_date}</td><td>{modeLabel[r.mode]}</td><td>{time(r.check_in_at)}</td><td>{time(r.check_out_at)}</td>
-                  <td>{hours(r)?.toFixed(1) ?? "—"}</td>
-                  <td className="max-w-md whitespace-pre-wrap">{r.done_today ?? <span className="text-amber-600">No report</span>}</td>
-                </tr>
-              ))}
-              {!rows.length && !loading && <tr><td colSpan={6} className="py-3 text-muted-foreground">No check-ins yet.</td></tr>}
-            </tbody>
-          </table>
+          {officeError && <p className="mt-1 text-xs text-amber-600" role="alert">Office machine records could not be loaded; showing portal check-ins only.</p>}
+          <MyAttendanceTable days={mergeAttendance(office, rows)} loading={loading} />
         </div>
       )}
 
