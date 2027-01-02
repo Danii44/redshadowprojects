@@ -297,21 +297,22 @@ export function ProjectTableRow({
                 type="button"
                 aria-label={`Edit deadline: ${timeLeft.label}`}
                 aria-expanded={editingField === "deadline"}
+                title={project.deadline_from_milestone ? "Current milestone deadline. Change it in the Milestones box on the QA sheet." : undefined}
                 onClick={() => {
-                  if (canEditProject) {
+                  if (canEditProject && !project.deadline_from_milestone) {
                     setDeadlineDraft(project.deadline?.slice(0, 10) ?? "");
                     setEditingField(editingField === "deadline" ? null : "deadline");
                   }
                 }}
-                className={`project-deadline-badge project-deadline-badge--${timeLeft.urgencyLevel} flex items-center gap-1.5 ${canEditProject ? "cursor-pointer" : "cursor-default"}`}
+                className={`project-deadline-badge project-deadline-badge--${timeLeft.urgencyLevel} flex items-center gap-1.5 ${canEditProject && !project.deadline_from_milestone ? "cursor-pointer" : "cursor-default"}`}
               >
                 <Clock size={12} className={deadlineAlert ? "text-amber" : "text-muted-foreground"} />
                 {deadlineAlert && <AlertTriangle size={12} aria-hidden="true" />}
                 <span className="font-semibold">{formatFiverrCountdown(project.deadline, project.project_type)}</span>
                 <span className="text-[10px] opacity-60">({timeLeft.label})</span>
-                {canEditProject && <Edit2 size={11} className="opacity-60" aria-hidden="true" />}
+                {canEditProject && !project.deadline_from_milestone && <Edit2 size={11} className="opacity-60" aria-hidden="true" />}
               </button>
-              {editingField === "deadline" && canEditProject && (
+              {editingField === "deadline" && canEditProject && !project.deadline_from_milestone && (
                 <div className="project-cell-editor">
                   <label className="project-cell-editor__label" htmlFor={`deadline-${project.id}`}>
                     Project deadline

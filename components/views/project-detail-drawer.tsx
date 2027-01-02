@@ -160,7 +160,7 @@ export function ProjectDetailDrawer({
                 {canEdit(role) && (
                   <div className="rounded-xl border border-border p-3.5">
                     <p className="text-xs font-semibold uppercase text-muted-foreground">
-                      Deadline
+                      {project.deadline_from_milestone ? "Milestone deadline" : "Deadline"}
                     </p>
                     <p className="mt-1 font-semibold text-foreground">
                       {project.due || (project.deadline ? new Date(project.deadline).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"}) : "No deadline")}
@@ -421,7 +421,12 @@ export function ProjectDetailDrawer({
                     </select>
                   </label>
 
-                  {editForm.project_type === "fixed_deadline" && (
+                  {editForm.project_type === "fixed_deadline" && project.deadline_from_milestone && (
+                    <p className="text-xs font-semibold text-muted-foreground">
+                      Deadline: {project.due}. It follows the current milestone; change it in the Milestones box on the QA sheet.
+                    </p>
+                  )}
+                  {editForm.project_type === "fixed_deadline" && !project.deadline_from_milestone && (
                     <label className="text-xs font-semibold text-muted-foreground">
                       <span className="flex items-center justify-between">
                         <span>Deadline</span>

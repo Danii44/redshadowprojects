@@ -94,6 +94,8 @@ export interface ProjectRow {
   leader_id?: string | null;
   start_date?: string | null;
   deadline?: string | null;
+  /** Set when `deadline` is the current milestone's, not projects.deadline. */
+  deadline_from_milestone?: boolean;
   completion_percentage?: number;
   last_activity_at?: string | null;
   archived_at?: string | null;

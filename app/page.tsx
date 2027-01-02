@@ -48,6 +48,8 @@ import {
 } from "@/lib/team-scope";
 import { supabase } from "@/lib/supabase";
 import { isProjectInRevision } from "@/lib/utils";
+import { reloadMilestoneData, useMilestoneData } from "@/lib/milestones";
+import { applyMilestoneDeadlines } from "@/lib/milestone-deadline";
 
 export default function Home() {
   const router = useRouter();
@@ -58,7 +60,7 @@ export default function Home() {
     profileId,
     authEmail,
     canViewClient,
-    projects,
+    projects: projectRows,
     tasks,
     people,
     pastStaff,
@@ -74,6 +76,16 @@ export default function Home() {
   } = useWorkspace();
 
   const { toast, notify } = useToast();
+
+  // Every view below gets milestone projects with the current milestone's deadline.
+  const { milestones } = useMilestoneData();
+  const projects = useMemo(
+    () => applyMilestoneDeadlines(projectRows, milestones),
+    [projectRows, milestones],
+  );
+  useEffect(() => {
+    if (profileId) void reloadMilestoneData();
+  }, [profileId]);
 
   // Login log for attendance (max one row per hour per person – the database checks).
   useEffect(() => {

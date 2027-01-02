@@ -1034,7 +1034,7 @@ export function TeamMemberDashboard({
                     </div>
                     <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
                       <span>{tasks.filter((t) => t.project_id === project.id).length} tasks</span>
-                      <span>{project.deadline ? dateLabel(project.deadline) : "Ongoing"}</span>
+                      <span>{project.deadline ? dateLabel(project.deadline) : project.deadline_from_milestone ? "No deadline" : "Ongoing"}</span>
                     </div>
                   </div>
                 ))

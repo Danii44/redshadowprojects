@@ -55,7 +55,7 @@ export function ProjectTable({
   const [sort, setSort] = useState<"name" | "deadline" | "created_desc" | "created_asc" | null>(null);
   const filtered = useMemo(() => {
     const rows = filterProjects(projects, query, status).filter(project =>
-      track === "all" || (track === "fixed" ? project.project_type !== "hourly_ongoing" && Boolean(project.deadline) : project.project_type === "hourly_ongoing" || !project.deadline),
+      track === "all" || (track === "fixed" ? project.project_type !== "hourly_ongoing" && Boolean(project.deadline || project.deadline_from_milestone) : project.project_type === "hourly_ongoing" || !(project.deadline || project.deadline_from_milestone)),
     );
     if (sort === "name") rows.sort((a, b) => a.name.localeCompare(b.name));
     else if (sort === "created_desc")

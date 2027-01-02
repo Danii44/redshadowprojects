@@ -1,4 +1,5 @@
 import { localDateInput } from "@/lib/local-date";
+import { withMilestoneDeadline } from "@/lib/milestone-deadline";
 import { useQueueField, rememberProject, projectFromHistory } from "@/hooks/use-workspace-view";
 import { ProjectReviews,type ReviewLink } from "./project-reviews";
 import React, { useEffect, useRef, useState } from "react";
@@ -693,7 +694,9 @@ export function ProjectsView({
     if (!supabase || !activeProject) return;
     setSavingDetails(true);
 
-    const deadline = editForm.deadline === localDateInput(activeProject.deadline)
+    // A milestone deadline is not projects.deadline, so this form never writes it back.
+    const fromMilestone = projects.find((p) => p.id === activeProject.id)?.deadline_from_milestone;
+    const deadline = fromMilestone || editForm.deadline === localDateInput(activeProject.deadline)
       ? activeProject.deadline ?? null
       : editForm.deadline
       ? new Date(`${editForm.deadline}T17:00:00`).toISOString()
@@ -712,7 +715,7 @@ export function ProjectsView({
       // Never send client for accounts that can't see it, so it isn't wiped.
       ...(canViewClient ? { client: editForm.client || null } : {}),
       type: finalType || null,
-      ...(deadline !== (activeProject.deadline ?? null) ? { deadline } : {}),
+      ...(!fromMilestone && deadline !== (activeProject.deadline ?? null) ? { deadline } : {}),
       priority: editForm.priority,
       ...(editForm.status !== normalizeProjectStatus(activeProject.status) ? {status: editForm.status} : {}),
       description: editForm.description || null,
@@ -1105,7 +1108,7 @@ export function ProjectsView({
 
       {activeProject && (
         <ProjectDetailDrawer
-          project={activeProject}
+          project={withMilestoneDeadline(activeProject, projects)}
           reviewLinks={<>{onQuality&&<button className="studio-button" onClick={()=>onQuality(activeProject.id)}>Open QA sheet</button>}{openReviews&&<ProjectReviews project={projects.find(p=>p.id===activeProject.id)??activeProject} tasks={tasks} open={openReviews}/>}</>}
           role={role==="Project Leader" && activeProject.leader_id!==profileId?"Team Member":role}
           people={people}
